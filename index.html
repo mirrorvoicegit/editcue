@@ -826,7 +826,7 @@ html,body,.shell{background:#fff!important}
  <div class="review-scroll" id="reviewScroll"><div class="review-inner">
   <div class="review-summary"><div><strong id="reviewProgress">已核對 0 / 0</strong></div>
    <div class="review-filter" role="group" aria-label="篩選核對項目"><button type="button" id="reviewAll" class="active" aria-pressed="true">全部</button><button type="button" id="reviewPending" aria-pressed="false">未核對</button></div></div>
-  <div class="review-find"><input id="reviewSearch" class="review-search" type="search" autocomplete="off" placeholder="搜尋字幕編號、時間或台詞" aria-label="搜尋核對指示"><select id="reviewKind" class="review-kind-filter" aria-label="依後製指示類型篩選"><option value="all">全部類型</option><option value="highlight">片頭預告</option><option value="cut">剪掉</option><option value="card">插入圖卡</option><option value="textcard">插入字卡</option><option value="short">短影音</option><option value="other">其他需求</option></select></div><div class="review-match-count" id="reviewMatchCount" aria-live="polite"></div><div class="review-list" id="reviewList"></div>
+  <div class="review-find"><input id="reviewSearch" class="review-search" type="search" autocomplete="off" placeholder="搜尋字幕編號、時間或台詞" aria-label="搜尋核對指示"><select id="reviewKind" class="review-kind-filter" aria-label="依後製指示類型篩選"><option value="all">全部類型</option><option value="highlight">片頭預告</option><option value="cut">剪掉</option><option value="card">插入圖卡</option><option value="textcard">插入字卡</option><option value="other">其他需求</option></select></div><div class="review-match-count" id="reviewMatchCount" aria-live="polite"></div><div class="review-list" id="reviewList"></div>
  </div></div>
 </section>
 </div>
@@ -940,8 +940,7 @@ function restoreReviewView(view){
  const data=view&&typeof view==='object'?view:{};
  reviewPendingOnly=!!data.pendingOnly;
  reviewKeyword=typeof data.keyword==='string'?data.keyword.slice(0,250):'';
- const kinds=['all','highlight','cut','card','textcard','short','other'];
- reviewKind=kinds.includes(data.kind)?data.kind:'all';
+ reviewKind=Array.from($('reviewKind').options).some(option=>option.value===data.kind)?data.kind:'all';
  reviewExpanded=new Set(Array.isArray(data.expanded)?data.expanded.filter(v=>typeof v==='string').slice(0,500):[]);
  reviewScrollTop=Number.isFinite(data.scrollTop)?Math.max(0,data.scrollTop):0;
  $('reviewSearch').value=reviewKeyword;
@@ -1324,6 +1323,8 @@ function reviewCutContext(range){
 function reviewEntries(){
  const out=[];
  for(const cue of noteOrder()){
+  // 初剪核對只處理正片，短影音由短影音交件區確認。
+  if(cue.kind==='short')continue;
   const range=sourceRowAt(cue);if(!range)continue;
   const graphic=['card','visual'].includes(cue.kind),asset=assetById(cue.assetId),reference=assetById(cue.referenceAssetId);
   const file=graphic&&asset?'圖卡_'+String(deliveryAssetNumber(cue)).padStart(3,'0')+'.png':'';
@@ -1361,7 +1362,6 @@ function reviewKindColor(k){
   visual:{bg:'#B8F0D2',edge:'#27785B'},
   textcard:{bg:'#DEE9FF',edge:'#0054C8'},
   highlight:{bg:'#FFEB00',edge:'#A78E00'},
-  short:{bg:'#FFE0E1',edge:'#D00000'},
   captions:{bg:'#E9DFFF',edge:'#6D28D9'},
   other:{bg:'#F1E8DB',edge:'#8D5A2A'},
   move:{bg:'#DDEAF1',edge:'#476D86'}
@@ -1392,7 +1392,7 @@ function reviewCutMarkup(item){
   +'</div>';
 }
 function reviewCategory(kind){
- return kind==='card'||kind==='visual'?'card':['highlight','cut','textcard','short'].includes(kind)?kind:'other';
+ return kind==='card'||kind==='visual'?'card':['highlight','cut','textcard'].includes(kind)?kind:'other';
 }
 function reviewMatches(item,keyword){
  const q=keyword.trim().toLocaleLowerCase('zh-Hant');
@@ -1426,7 +1426,14 @@ function renderReview(){
  for(const [id,on] of [['reviewAll',!reviewPendingOnly],['reviewPending',reviewPendingOnly]]){
   $(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',String(on));
  }
- $('reviewList').innerHTML=visible.length?visible.map(x=>{
+ if(!visible.length){
+  let message='找不到符合的正片指示。';
+  if(!items.length)message='尚無正片後製指示。';
+  else if(reviewPendingOnly&&done===items.length)message='這一輪已全部核對。';
+  $('reviewList').innerHTML='<div class="review-empty">'+message+'</div>';
+  return;
+ }
+ $('reviewList').innerHTML=visible.map(x=>{
   const checked=isReviewChecked(x),palette=reviewKindColor(x.kind),expanded=reviewExpanded.has(x.key);
   const source=x.startNumber||x.startTime?reviewBoundary(x.pointOnly?'位置':'起點',x.startNumber,x.startTime,x.startText):'';
   const end=x.pointOnly?'':reviewBoundary('終點',x.endNumber,x.endTime,x.endText===x.startText?'':x.endText);
@@ -1441,7 +1448,7 @@ function renderReview(){
    +'</div>'
    +(x.image&&x.imageAssetId?'<button type="button" class="review-zoom-image" data-review-image="'+escapeHtml(x.imageAssetId)+'" title="查看圖片" aria-label="查看圖片：'+escapeHtml(x.imageName)+'"><img loading="lazy" src="'+escapeHtml(x.image)+'" alt="'+escapeHtml(x.imageName)+'"></button>':'')
    +'</div></div>';
- }).join(''):'<div class="review-empty">'+(items.length?'這一輪已全部核對。':'尚無後製指示，請先在逐字稿標記需要修改的位置。')+'</div>';
+ }).join('');
 }
 function setReviewMode(open,remember=true){
  reviewMode=!!open;
