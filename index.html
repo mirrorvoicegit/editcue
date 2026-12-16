@@ -677,6 +677,7 @@ html,body,.shell{background:#fff!important}
 .review-filter{display:inline-flex;border:1px solid #111}
 .review-filter button{border:0;background:#fff;color:#111;padding:8px 12px;font-size:12px;font-weight:700}
 .review-filter button+button{border-left:1px solid #111}.review-filter button.active{background:#111;color:#fff}
+#reviewShortTitle{margin:12px 0 0;font-size:15px;font-weight:750;overflow-wrap:anywhere}
 .review-list{margin-top:5px;display:flex;flex-direction:column;gap:6px}
 .review-item{display:grid;grid-template-columns:24px minmax(0,1fr);gap:11px;padding:14px 12px 13px;border:1px solid #00000018;border-left:4px solid #777;cursor:pointer;min-width:0;background:#fff}
 .review-item:hover{filter:brightness(.975)}.review-item:focus-within{outline:2px solid #111;outline-offset:-2px}
@@ -822,10 +823,13 @@ html,body,.shell{background:#fff!important}
  </aside>
 </div>
 <section class="review-page" id="reviewPage" hidden aria-label="初剪核對">
- <div class="review-head"><div class="toolbarleft"><span class="section-name">初剪核對</span></div></div>
+ <div class="review-head"><div class="toolbarleft"><span class="section-name">初剪核對</span></div>
+  <div class="review-filter" role="group" aria-label="選擇核對項目"><button type="button" id="reviewMainSection" class="active" aria-pressed="true">正片</button><button type="button" id="reviewShortSection" aria-pressed="false">短影音</button></div>
+ </div>
  <div class="review-scroll" id="reviewScroll"><div class="review-inner">
   <div class="review-summary"><div><strong id="reviewProgress">已核對 0 / 0</strong></div>
    <div class="review-filter" role="group" aria-label="篩選核對項目"><button type="button" id="reviewAll" class="active" aria-pressed="true">全部</button><button type="button" id="reviewPending" aria-pressed="false">未核對</button></div></div>
+  <p id="reviewShortTitle" hidden></p>
   <div class="review-find"><input id="reviewSearch" class="review-search" type="search" autocomplete="off" placeholder="搜尋字幕編號、時間或台詞" aria-label="搜尋核對指示"><select id="reviewKind" class="review-kind-filter" aria-label="依後製指示類型篩選"><option value="all">全部類型</option><option value="highlight">片頭預告</option><option value="cut">剪掉</option><option value="card">插入圖卡</option><option value="textcard">插入字卡</option><option value="other">其他需求</option></select></div><div class="review-match-count" id="reviewMatchCount" aria-live="polite"></div><div class="review-list" id="reviewList"></div>
  </div></div>
 </section>
@@ -870,6 +874,7 @@ let rows=[],annotations=[],assets=[],selected=new Set(),anchor=-1,kindId='card',
 let activeAssetDrag=false,rangeDrag=null,lastSelectionRect=null,suppressClickOnce=false,previewOpen=false;
 let redNotes=[],referenceChoice='',referenceTemp=[],draggingNoteId='',undoStack=[],redoStack=[];
 let reviewChecks={},reviewMode=false,reviewPendingOnly=false,reviewExpanded=new Set(),reviewKeyword='',reviewKind='all',reviewScrollTop=0;
+let reviewShorts=false;
 const matchesByRow=new Map();
 let searchRecords=[],searchActiveIndex=0,searchOpen=false,replaceExpanded=false,transcriptPointerRange=null;
 const HISTORY_MAX=60;
@@ -920,7 +925,7 @@ function reviewDocumentKey(){
 }
 function reviewViewState(){
  return {open:reviewMode,pendingOnly:reviewPendingOnly,keyword:reviewKeyword,
-  kind:reviewKind,expanded:[...reviewExpanded],scrollTop:reviewScrollTop};
+  kind:reviewKind,expanded:[...reviewExpanded],scrollTop:reviewScrollTop,...(reviewShorts?{section:'short'}:{})};
 }
 function rememberReviewState(){
  const key=reviewDocumentKey();
@@ -938,6 +943,7 @@ function readRememberedReview(){
 }
 function restoreReviewView(view){
  const data=view&&typeof view==='object'?view:{};
+ reviewShorts=data.section==='short';
  reviewPendingOnly=!!data.pendingOnly;
  reviewKeyword=typeof data.keyword==='string'?data.keyword.slice(0,250):'';
  reviewKind=Array.from($('reviewKind').options).some(option=>option.value===data.kind)?data.kind:'all';
@@ -1320,15 +1326,14 @@ function reviewCutContext(range){
  };
  return {before:collect(-1,range.firstIndex-1),after:collect(1,range.lastIndex+1)};
 }
-function reviewEntries(){
+function reviewEntries(shorts=reviewShorts){
  const out=[];
- for(const cue of noteOrder()){
-  // 初剪核對只處理正片，短影音由短影音交件區確認。
-  if(cue.kind==='short')continue;
+ const cues=shorts?orderedShorts():noteOrder().filter(cue=>cue.kind!=='short');
+ for(const [index,cue] of cues.entries()){
   const range=sourceRowAt(cue);if(!range)continue;
   const graphic=['card','visual'].includes(cue.kind),asset=assetById(cue.assetId),reference=assetById(cue.referenceAssetId);
   const file=graphic&&asset?'圖卡_'+String(deliveryAssetNumber(cue)).padStart(3,'0')+'.png':'';
-  const name=graphic?'插入圖卡':cue.kind==='textcard'?'插入字卡':cue.kind==='captions'?'特殊需求':cue.kind==='other'?'其他備註':findKind(cue.kind).label;
+  const name=shorts?`第 ${index+1} 段`:graphic?'插入圖卡':cue.kind==='textcard'?'插入字卡':cue.kind==='captions'?'特殊需求':cue.kind==='other'?'其他備註':findKind(cue.kind).label;
   const first=String(range.first.seq||range.firstIndex+1),last=String(range.last.seq||range.lastIndex+1);
   const cutContext=cue.kind==='cut'?reviewCutContext(range):null;
   out.push({key:'cue:'+cue.id,
@@ -1341,6 +1346,7 @@ function reviewEntries(){
    detail:(cue.detail||(!cue.assetId?cue.title:'')||'').trim(),
    quote:range.first.text||'',image:asset?.dataUrl||reference?.dataUrl||'',imageName:asset?.name||reference?.name||'',imageAssetId:asset?.id||reference?.id||''});
  }
+ if(shorts)return out;
  for(const note of redNotes){
   if(!(note.text||'').trim())continue;
   const idx=rows.findIndex(r=>r.uid===note.afterUid),row=rows[idx];
@@ -1362,6 +1368,7 @@ function reviewKindColor(k){
   visual:{bg:'#B8F0D2',edge:'#27785B'},
   textcard:{bg:'#DEE9FF',edge:'#0054C8'},
   highlight:{bg:'#FFEB00',edge:'#A78E00'},
+  short:{bg:'#FFE0E1',edge:'#D00000'},
   captions:{bg:'#E9DFFF',edge:'#6D28D9'},
   other:{bg:'#F1E8DB',edge:'#8D5A2A'},
   move:{bg:'#DDEAF1',edge:'#476D86'}
@@ -1420,15 +1427,20 @@ function reviewMatches(item,keyword){
 function renderReview(){
  if(!reviewMode)return;
  const items=reviewEntries(),done=items.filter(isReviewChecked).length;
- const visible=items.filter(x=>(!reviewPendingOnly||!isReviewChecked(x))&&(reviewKind==='all'||reviewCategory(x.kind)===reviewKind)&&reviewMatches(x,reviewKeyword));
- $('reviewMatchCount').textContent=(reviewKeyword||reviewKind!=='all'||reviewPendingOnly)?'找到 '+visible.length+' 則指示':'';
+ const kind=reviewShorts?'all':reviewKind;
+ const visible=items.filter(x=>(!reviewPendingOnly||!isReviewChecked(x))&&(kind==='all'||reviewCategory(x.kind)===kind)&&reviewMatches(x,reviewKeyword));
+ $('reviewKind').hidden=reviewShorts;
+ const title=reviewShorts?$('shortTitle').value.trim():'';
+ $('reviewShortTitle').textContent=title;
+ $('reviewShortTitle').hidden=!title;
+ $('reviewMatchCount').textContent=(reviewKeyword||kind!=='all'||reviewPendingOnly)?'找到 '+visible.length+' 則指示':'';
  $('reviewProgress').textContent='已核對 '+done+' / '+items.length;
- for(const [id,on] of [['reviewAll',!reviewPendingOnly],['reviewPending',reviewPendingOnly]]){
+ for(const [id,on] of [['reviewAll',!reviewPendingOnly],['reviewPending',reviewPendingOnly],['reviewMainSection',!reviewShorts],['reviewShortSection',reviewShorts]]){
   $(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',String(on));
  }
  if(!visible.length){
-  let message='找不到符合的正片指示。';
-  if(!items.length)message='尚無正片後製指示。';
+  let message=reviewShorts?'找不到符合的短影音段落。':'找不到符合的正片指示。';
+  if(!items.length)message=reviewShorts?'尚無短影音段落。':'尚無正片後製指示。';
   else if(reviewPendingOnly&&done===items.length)message='這一輪已全部核對。';
   $('reviewList').innerHTML='<div class="review-empty">'+message+'</div>';
   return;
@@ -1465,6 +1477,16 @@ function setReviewMode(open,remember=true){
  if(remember){rememberReviewState();if(rows.length)markDirty()}
 }
 $('reviewBtn').addEventListener('click',()=>setReviewMode(!reviewMode));
+function setReviewSection(shorts){
+ if(reviewShorts===shorts)return;
+ reviewShorts=shorts;
+ reviewKeyword='';$('reviewSearch').value='';
+ reviewScrollTop=0;
+ renderReview();$('reviewScroll').scrollTop=0;
+ rememberReviewState();if(rows.length)markDirty();
+}
+$('reviewMainSection').addEventListener('click',()=>setReviewSection(false));
+$('reviewShortSection').addEventListener('click',()=>setReviewSection(true));
 $('reviewAll').addEventListener('click',()=>{reviewPendingOnly=false;renderReview();rememberReviewState();markDirty()});
 $('reviewPending').addEventListener('click',()=>{reviewPendingOnly=true;renderReview();rememberReviewState();markDirty()});
 $('reviewSearch').addEventListener('input',e=>{reviewKeyword=e.target.value.trim();renderReview();rememberReviewState();markDirty()});
@@ -2740,6 +2762,7 @@ async function resetWorkspace(){
  if((rows.length||assets.length)&&!confirm('確定清除整個工作區嗎？逐字稿、圖片和全部標示會清空。'))return;
  clearTimeout(saveTimer);rows=[];annotations=[];assets=[];selected.clear();anchor=-1;kindId='card';editId=null;document.getSelection()?.removeAllRanges();$('toolBar').classList.remove('open');
  sourceName='';sourceType='';sourceRawText='';originalDocxBase64='';originalSubtitleBase64='';assetChoice='';referenceChoice='';redNotes=[];reviewChecks={};reviewExpanded.clear();reviewPendingOnly=false;reviewKeyword='';reviewKind='all';reviewScrollTop=0;undoStack=[];redoStack=[];updateUndoButtons();lastSelectionRect=null;
+ reviewShorts=false;
  $('shortTitle').value='';$('docTitle').value='未命名節目';$('searchInput').value='';$('replaceInput').value='';searchRecords=[];searchActiveIndex=0;searchOpen=false;replaceExpanded=false;refreshSearchPanel();$('pptStatus').textContent='';$('pptStatus').classList.add('hidden');
  closeAssetPreview();window._showInspector=false;setReviewMode(false);
  try{const db=await openDB();await new Promise((resolve,reject)=>{const t=db.transaction('drafts','readwrite');const req=t.objectStore('drafts').delete('current');req.onsuccess=resolve;req.onerror=()=>reject(req.error);t.oncomplete=()=>db.close()})}catch(e){console.warn(e)}

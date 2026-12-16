@@ -10,8 +10,11 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 <style>
 *{box-sizing:border-box}body{margin:0;color:#191919;font:16px/1.55 system-ui,"Microsoft JhengHei",sans-serif}header{border-bottom:1px solid #222}header div,main{max-width:920px;margin:auto;padding:16px 22px}header div,.bar,.pair{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header b{margin-right:auto}button,select,.open{font:inherit;color:inherit;border:1px solid #999;background:white;padding:5px 10px;cursor:pointer}.open{background:#171717;color:white;border-color:#171717}button:focus-visible,summary:focus-visible,select:focus-visible,label:focus-within{outline:3px solid #3484b4}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}h1{font-size:clamp(23px,4vw,32px);margin:12px 0}h2{font-size:20px;margin:26px 0 4px;border-bottom:2px solid;padding-bottom:6px}.bar{justify-content:space-between}.progress{font-variant-numeric:tabular-nums}.item{display:grid;grid-template-columns:1fr 36px;gap:8px;border-bottom:1px solid #ccc;padding:16px 0}.info{min-width:0}.tag{padding:1px 7px;font-weight:700;font-size:14px;background:#eee}.cut{background:#d9d9d9}.card,.visual{background:#b8f0d2}.highlight{background:#ffeb00}.textcard{color:#0054c8;background:#e5efff}.short{color:#bd001c;background:#ffe6ea}.meta,summary,small{font-size:14px;color:#555}.meta{font-variant-numeric:tabular-nums}.line{margin:7px 0;white-space:pre-wrap;overflow-wrap:anywhere}.check{border-radius:50%;width:28px;height:28px;padding:0;border:1.5px solid #666;margin:1px auto}.check[aria-pressed=true]{background:#191919;color:white}.item.done .tag{opacity:.7}summary{cursor:pointer;width:fit-content}details{margin-top:6px}.asset{display:flex;align-items:center;gap:10px;margin:8px 0;color:#111}.asset img{width:80px;max-height:54px;object-fit:contain}#message:empty{display:none}#message{color:#973f00}#subtitle{font-weight:700}button[hidden]{display:none}@media(max-width:520px){header div,main{padding:12px}.pair{gap:5px}.item{grid-template-columns:1fr 32px}}
 .cut-context{margin:12px 0;display:grid;gap:8px}.cut-context p{margin:0;padding:0 12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}.cut-context .removed{background:#f2f2f2;border-radius:3px;padding-block:8px;color:#484848}
+.delivery-sections{display:inline-flex;margin-bottom:12px}.delivery-sections button+button{border-left:0}.delivery-sections button[aria-pressed=true]{background:#191919;color:#fff}
 </style><header><div><b>EditCue　剪輯師版</b></div></header>
-<main><p id="message" role="status"></p><h1 id="title"></h1><div class="bar"><label>正片排序　<select id="sort"><option value="time">依原片時間</option><option value="cut">先剪掉</option></select></label><span class="progress" id="progress" aria-live="polite"></span></div><div id="list"></div></main>
+<main><p id="message" role="status"></p><h1 id="title"></h1>
+<div class="delivery-sections" role="group" aria-label="選擇剪輯指示"><button type="button" id="showMain" aria-pressed="true">正片</button><button type="button" id="showShorts" aria-pressed="false">短影音</button></div>
+<div class="bar"><label id="sortLabel">正片排序　<select id="sort"><option value="time">依原片時間</option><option value="cut">先剪掉</option></select></label><span class="progress" id="progress" aria-live="polite"></span></div><div id="list"></div></main>
 `;
 const editorBody=String.raw`<script>
 'use strict';
@@ -20,6 +23,7 @@ const names={cut:'剪掉',card:'插入圖卡',visual:'插入圖卡',textcard:'�
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clock=v=>String(v||'').replace(/^00:/,'').replace(',','.');
 let project,items=[],cuts=new Set(),assets=new Map(),checks=new Set(),key='';
+let showShorts=false,visibleItems=[];
 function range(item){
  const rows=item.rows,a=rows[0],b=rows.at(-1);
  return [clock(a.start)+(b.end?'–'+clock(b.end):''),'字幕 '+a.seq+(a.seq===b.seq?'':'–'+b.seq)].filter(Boolean).join('　');
@@ -37,6 +41,7 @@ async function show(data){
  cuts=new Set(all.filter(c=>c.kind==='cut').flatMap(c=>c.rows.map(r=>r.i)));
  items=all.map(c=>({...c,rows:c.kind==='cut'?c.rows:c.rows.filter(r=>!cuts.has(r.i))})).filter(c=>c.rows.length).sort((a,b)=>a.rows[0].i-b.rows[0].i);
  items.forEach((c,i)=>{c.index=i;c.signature=signature(c)});
+ showShorts=items.length>0&&items.every(c=>c.kind==='short');
  el('title').textContent=data.title||'剪輯指示';el('message').textContent='';render();
 }
 function assetMarkup(id){
@@ -59,18 +64,31 @@ function rowMarkup(c,n){
  const context=c.kind==='cut'?'':'<details><summary>展開這段台詞</summary><p class="line">'+speech+'</p></details>';
  return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+(Object.hasOwn(names,c.kind)?c.kind:'other')+'">'+escape(label)+'</span><span class="meta">'+escape(range(c))+'</span></div>'+info+(extra?'<p class="line">'+escape(extra)+'</p>':'')+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape(label+'，字幕 '+first.seq+'，完成')+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
 }
-function progress(){el('progress').textContent='✓ 已完成　'+items.filter(c=>checks.has(c.signature)).length+' / '+items.length}
+function progress(){el('progress').textContent='✓ 已完成　'+visibleItems.filter(c=>checks.has(c.signature)).length+' / '+visibleItems.length}
 function render(){
- const main=items.filter(c=>!['highlight','short'].includes(c.kind));
- if(el('sort').value==='cut')main.sort((a,b)=>Number(b.kind==='cut')-Number(a.kind==='cut')||a.rows[0].i-b.rows[0].i);
- const groups=[['正片',main],['片頭預告',items.filter(c=>c.kind==='highlight')],['短影音',items.filter(c=>c.kind==='short').sort((a,b)=>(a.shortOrder??Infinity)-(b.shortOrder??Infinity))]];
- el('list').innerHTML=groups.filter(([,list])=>list.length).map(([name,list])=>'<section><h2>'+name+'</h2>'+(name==='短影音'&&project.shortTitle?'<p id="subtitle">'+escape(project.shortTitle)+'</p>':'')+list.map((c,i)=>rowMarkup(c,i+1)).join('')+'</section>').join('')||'<p>這份工作檔尚未標示剪輯需求。</p>';progress();
+ el('showMain').setAttribute('aria-pressed',String(!showShorts));
+ el('showShorts').setAttribute('aria-pressed',String(showShorts));
+ el('sortLabel').hidden=showShorts;
+ let groups;
+ if(showShorts){
+  const list=items.filter(c=>c.kind==='short').sort((a,b)=>(a.shortOrder??Infinity)-(b.shortOrder??Infinity));
+  groups=[['短影音',list]];
+ }else{
+  const main=items.filter(c=>!['highlight','short'].includes(c.kind));
+  if(el('sort').value==='cut')main.sort((a,b)=>Number(b.kind==='cut')-Number(a.kind==='cut')||a.rows[0].i-b.rows[0].i);
+  groups=[['片頭預告',items.filter(c=>c.kind==='highlight')],['正片',main]];
+ }
+ visibleItems=groups.flatMap(([,list])=>list);
+ el('list').innerHTML=groups.filter(([,list])=>list.length).map(([name,list])=>'<section><h2>'+name+'</h2>'+(showShorts&&project.shortTitle?'<p id="subtitle">'+escape(project.shortTitle)+'</p>':'')+list.map((c,i)=>rowMarkup(c,i+1)).join('')+'</section>').join('')||(showShorts?'<p>尚無短影音段落。</p>':'<p>這份工作檔尚未標示正片剪輯需求。</p>');
+ progress();
 }
 el('list').onclick=e=>{const btn=e.target.closest('.check');if(!btn)return;const c=items[Number(btn.dataset.index)],on=!checks.has(c.signature);
  if(on)checks.add(c.signature);else checks.delete(c.signature);btn.setAttribute('aria-pressed',on);btn.textContent=on?'✓':'';btn.closest('article').classList.toggle('done',on);progress();
  try{localStorage.setItem(key,JSON.stringify([...checks]))}catch{el('message').textContent='這次勾選無法儲存在瀏覽器。'}
 };
 el('sort').onchange=render;
+el('showMain').onclick=()=>{showShorts=false;render()};
+el('showShorts').onclick=()=>{showShorts=true;render()};
 show(JSON.parse(document.getElementById('episode').textContent)).catch(e=>el('message').textContent=e.message);
 </script></html>`;
 
