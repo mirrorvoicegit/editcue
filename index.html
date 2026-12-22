@@ -253,7 +253,7 @@ html,body{background:var(--bg)!important;color:var(--ink)!important;font-family:
 .rowchev{color:#777}
 /* exactly three fill meanings: cut, highlight, graphic range; everything else text only */
 .txrow.mark-cut,.txrow.mark-cut:hover,.txrow.hasmarks.mark-cut{background:#E7E8E7!important;box-shadow:inset 4px 0 #7D7F7D!important}
-.txrow.mark-cut .speech{text-decoration:line-through;text-decoration-color:#656866;text-decoration-thickness:1.4px;color:#656866}
+.txrow.mark-cut .speech,.txrow .speech .phrase-cut-text{text-decoration:line-through;text-decoration-color:#656866;text-decoration-thickness:1.4px;color:#656866}
 .txrow.range-yellow:not(.mark-cut),.txrow.range-green:not(.mark-cut),.txrow.range-yellow:hover:not(.mark-cut),.txrow.range-green:hover:not(.mark-cut){background:#FFF26B!important;box-shadow:inset 4px 0 #C0A15C!important}
 .txrow.range-special:not(.mark-cut):not(.range-highlight):not(.range-yellow):not(.range-green){background:#fff!important;box-shadow:none!important}
 .txrow.graphic-separator:not(.mark-cut){border-top:2px dashed #937D51!important;border-radius:0 0 2px 2px!important;margin-top:0;padding-top:14px}
@@ -924,6 +924,32 @@ function phraseNoteText(note){
  if(note.action==='cut')return `只剪掉「${target}」｜${context}｜剪後保留「${before+after}」`;
  return `註記「${target}」｜${context}${note.text?.trim()?'｜'+note.text.trim():''}`;
 }
+function phraseCutRanges(row){
+ const ranges=redNotes.filter(note=>note.afterUid===row.uid&&note.action==='cut'&&note.phrase?.source===row.text)
+  .map(note=>note.phrase)
+  .filter(({start,end})=>Number.isInteger(start)&&Number.isInteger(end)&&start>=0&&end<=row.text.length&&start<end)
+  .sort((a,b)=>a.start-b.start);
+ const merged=[];
+ for(const {start,end} of ranges){
+  const last=merged.at(-1);
+  if(last&&start<=last.end)last.end=Math.max(last.end,end);
+  else merged.push({start,end});
+ }
+ return merged;
+}
+function splitPhraseCuts(text,ranges,offset=0){
+ const parts=[];
+ let cursor=0;
+ for(const range of ranges){
+  const start=Math.max(0,range.start-offset),end=Math.min(text.length,range.end-offset);
+  if(start>=end)continue;
+  if(start>cursor)parts.push({text:text.slice(cursor,start),strike:false});
+  parts.push({text:text.slice(start,end),strike:true});
+  cursor=end;
+ }
+ if(cursor<text.length||!parts.length)parts.push({text:text.slice(cursor),strike:false});
+ return parts;
+}
 function escXml(s){return safeText(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;')}
 function cleanFileName(s){return safeText(s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,80)||'EditCue'}
 function asClock(t){return (t||'').replace(',', '.').replace(/^00:/,'')}
@@ -1058,7 +1084,7 @@ function rowMarkup(r,i){
  const noteDetails=firstMarks.filter(a=>['captions','other','move'].includes(a.kind)&&(a.detail||a.title||a.referenceAssetId));
  return `<div class="txrow${anns.length?' hasmarks':''}${cut?' mark-cut':''}${shade}${graphicSeparator}${highlightClass}${isShort?' range-short':''}${inkClass}${selected.has(i)?' selected':''}" data-i="${i}" draggable="false">
  <div class="time">${renderSearchTime(r,i)}<div class="line-number">${escapeHtml(r.seq||i+1)}</div></div>
- <div class="txbody">${head}<div class="speech" data-speech-index="${i}" title="雙擊即可修改錯字">${renderSearchSpeech(r.text||'（無台詞）',i)}</div>
+ <div class="txbody">${head}<div class="speech" data-speech-index="${i}" title="雙擊即可修改錯字">${renderSearchSpeech(r.text||'（無台詞）',i,cut?[]:phraseCutRanges(r))}</div>
  ${otherMarks.length?`<div class="rowtags">${otherMarks.map(a=>`<button class="tag ${a.kind}" data-cue="${escapeHtml(a.id)}" title="點選修改或移除">${escapeHtml(findKind(a.kind).label)}${assetById(a.assetId)?' · '+escapeHtml(window._exportCodes?.get(a.assetId)||assetById(a.assetId).code):''}</button>`).join('')}</div>`:''}
  ${noteDetails.length?noteDetails.map(a=>`<div class="cue-inline-note" data-cue="${escapeHtml(a.id)}" title="點選修改標示">${a.detail?`<span class="cue-inline-text">${escapeHtml(a.detail)}</span>`:(!a.assetId&&a.title)?`<span class="cue-inline-text">${escapeHtml(a.title)}</span>`:''}${a.referenceAssetId&&assetById(a.referenceAssetId)?`<img src="${assetById(a.referenceAssetId).dataUrl}" alt="特殊需求參考圖片" class="cue-inline-image">`:''}</div>`).join(''):''}
  ${r.images?.length?'<div>'+r.images.slice(0,4).map(src=>`<img class="sourceimg" src="${src}" alt="原始參考圖片">`).join('')+'</div>':''}</div>
@@ -1094,15 +1120,17 @@ function recomputeSearchRecords(){
  });
  searchActiveIndex=Math.max(0,Math.min(searchActiveIndex,Math.max(0,searchRecords.length-1)));
 }
-function renderSearchSpeech(text,rowIndex){
+function renderSearchSpeech(text,rowIndex,cuts=[]){
  const matches=matchesByRow.get(rowIndex)||[];
- if(!matches.length)return escapeHtml(text);
+ const slice=(start,end)=>splitPhraseCuts(text.slice(start,end),cuts,start).map(part=>
+  part.strike?`<del class="phrase-cut-text">${escapeHtml(part.text)}</del>`:escapeHtml(part.text)).join('');
+ if(!matches.length)return slice(0,text.length);
  let html='',pos=0;
- for(const m of matches){if(m.clock)continue;html+=escapeHtml(text.slice(pos,m.start));
-  html+=`<span class="search-match${m.index===searchActiveIndex?' active':''}" data-search-match="${m.index}">${escapeHtml(text.slice(m.start,m.end))}</span>`;
+ for(const m of matches){if(m.clock)continue;html+=slice(pos,m.start);
+  html+=`<span class="search-match${m.index===searchActiveIndex?' active':''}" data-search-match="${m.index}">${slice(m.start,m.end)}</span>`;
   pos=m.end;
  }
- return html+escapeHtml(text.slice(pos));
+ return html+slice(pos,text.length);
 }
 function renderSearchTime(row,i){
  const match=matchesByRow.get(i)?.[0];
@@ -1927,15 +1955,18 @@ function redNoteParagraph(note){
     .replace('</w:p>',jump.end+jump.link+'</w:p>');
 }
 
-function getWordParagraph(text,isMarked=false,color='E8EEFF',strike=false,divider=false,inkColor=null,mixed=false){
+function getWordParagraph(text,isMarked=false,color='E8EEFF',strike=false,divider=false,inkColor=null,mixed=false,phraseCuts=[],offset=0){
   if(!text&&!isMarked&&!divider&&!mixed)return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>';
   const border=wordRowBorderPr(divider,mixed);
   const shade=isMarked?'<w:shd w:val="clear" w:fill="'+color+'"/>':'';
-  const run=(strike?'<w:strike/>':'')+(inkColor?'<w:color w:val="'+inkColor+'"/><w:b/>':'');
+  const runs=splitPhraseCuts(text||' ',phraseCuts,offset).map(part=>{
+   const style=(strike||part.strike?'<w:strike/>':'')+(inkColor?'<w:color w:val="'+inkColor+'"/><w:b/>':'');
+   return '<w:r><w:rPr><w:rFonts w:eastAsia="Microsoft JhengHei" w:ascii="Aptos"/>'
+    +'<w:sz w:val="28"/><w:szCs w:val="28"/>'+style+'</w:rPr>'
+    +'<w:t xml:space="preserve">'+escXml(part.text)+'</w:t></w:r>';
+  }).join('');
   return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="345"/>'
-    +border+shade+'</w:pPr><w:r><w:rPr><w:rFonts w:eastAsia="Microsoft JhengHei" w:ascii="Aptos"/>'
-    +'<w:sz w:val="28"/><w:szCs w:val="28"/>'+run+'</w:rPr>'
-    +'<w:t xml:space="preserve">'+escXml(text||' ')+'</w:t></w:r></w:p>';
+    +border+shade+'</w:pPr>'+runs+'</w:p>';
 }
 function sourceLineMap(lines){const out=new Map();let i=0,idx=0;
  // 同步字幕編號與時間碼定位。不是字幕行的內容一律原樣保留。
@@ -1986,7 +2017,12 @@ async function makeTextPreservedDocx(){const raw=sourceRawText||rows.map(r=>[r.s
  const modified=isSpeech&&uid?rows.find(r=>r.uid===uid)?.editedText:null;
  const rowIndex=uid?rows.findIndex(r=>r.uid===uid):-1,rec=rowIndex>=0?sourceMap.get(rowIndex):null;
  const divider=!!(rec&&i===rec.from&&isGraphicBoundary(uid));
- parts.push(getWordParagraph(modified!==undefined&&modified!==null?modified:text,!!clr,clr,!!(cut&&isSpeech),divider,isSpeech&&uid?textColorForRow(uid):null));insertRed(notesAfter.get(i));});
+ const row=rows[rowIndex],line=modified??text;
+ // 以匯入時記錄的台詞行為準，避免用相同的字串劃到別行。
+ const isSourceLine=row?.paragraphIndices?.at(-1)===i;
+ const phraseCuts=row&&!cut&&isSourceLine&&(line===row.text||line.trim()===row.text)?phraseCutRanges(row):[];
+ const offset=phraseCuts.length&&line!==row.text?line.trimStart().length-line.length:0;
+ parts.push(getWordParagraph(line,!!clr,clr,!!(cut&&isSpeech),divider,isSpeech&&uid?textColorForRow(uid):null,false,phraseCuts,offset));insertRed(notesAfter.get(i));});
  return makeBlankWord([...highlightParagraphs(),...parts,...shortOrderParagraphs()],media);
 }
 
@@ -2044,6 +2080,41 @@ function appendTextColorToParagraph(p,color,xml){
   c.setAttributeNS(W,'w:val',color);
  }
 }
+function applyWordPhraseCuts(paragraph,row,xml){
+ const cuts=phraseCutRanges(row);
+ if(!cuts.length)return;
+ const nodes=[...paragraph.getElementsByTagNameNS(W,'*')].filter(node=>['t','tab','br'].includes(node.localName));
+ const textOf=node=>node.localName==='t'?node.textContent:node.localName==='tab'?'\t':'\n';
+ const text=nodes.map(textOf).join('').trimEnd();
+ if(!text.endsWith(row.text))return;
+ let offset=row.text.length-text.length;
+ const changes=[];
+ for(const node of nodes){
+  const value=textOf(node),parts=splitPhraseCuts(value,cuts,offset);
+  offset+=value.length;
+  if(node.localName!=='t'||!parts.some(part=>part.strike))continue;
+  const run=node.parentNode;
+  // 只拆純文字 run，保持同一段原有的圖片、欄位及其他 Word 結構。
+  if(run.localName!=='r'||[...run.children].some(child=>child!==node&&child.localName!=='rPr'))return;
+  changes.push({run,parts});
+ }
+ for(const {run,parts} of changes){
+  for(const part of parts){
+   const copy=run.cloneNode(true),node=copy.getElementsByTagNameNS(W,'t')[0];
+   node.textContent=part.text;
+   node.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
+   if(part.strike){
+    let properties=copy.getElementsByTagNameNS(W,'rPr')[0];
+    if(!properties){properties=xml.createElementNS(W,'w:rPr');copy.insertBefore(properties,node);}
+    let strike=properties.getElementsByTagNameNS(W,'strike')[0];
+    if(!strike){strike=xml.createElementNS(W,'w:strike');properties.appendChild(strike);}
+    strike.setAttributeNS(W,'w:val','1');
+   }
+   run.parentNode.insertBefore(copy,run);
+  }
+  run.remove();
+ }
+}
 async function makeWordPreservedDocx(){let raw=Uint8Array.from(atob(originalDocxBase64),ch=>ch.charCodeAt(0)),zip=await unzipDocx(raw.buffer),bytes=await zip.get('word/document.xml');
  if(!bytes)throw Error('原始 Word 缺少文件正文');const xml=new DOMParser().parseFromString(new TextDecoder().decode(bytes),'application/xml');
   const oldMarks=[...xml.getElementsByTagNameNS(W,'bookmarkStart')];
@@ -2067,6 +2138,7 @@ async function makeWordPreservedDocx(){let raw=Uint8Array.from(atob(originalDocx
  for(const r of rows){const clr=colorForRow(r.uid),parts=r.paragraphIndices||[];
  const speechIndex=parts.at(-1);
  if(clr)for(const index of parts){if(ps[index])appendShadingToParagraph(ps[index],clr,xml,rowIsCut(r.uid)&&index===speechIndex)}
+ if(ps[speechIndex]&&!rowIsCut(r.uid))applyWordPhraseCuts(ps[speechIndex],r,xml);
  const textInk=textColorForRow(r.uid);if(textInk&&parts.length&&ps[parts.at(-1)])appendTextColorToParagraph(ps[parts.at(-1)],textInk,xml);
  if(isGraphicBoundary(r.uid)&&parts.length&&ps[parts[0]])addWordTopDivider(ps[parts[0]],xml);
 }
