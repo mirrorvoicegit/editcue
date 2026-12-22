@@ -28,11 +28,15 @@ function range(item){
  const rows=item.rows,a=rows[0],b=rows.at(-1);
  return [clock(a.start)+(b.end?'–'+clock(b.end):''),'字幕 '+a.seq+(a.seq===b.seq?'':'–'+b.seq)].filter(Boolean).join('　');
 }
-function signature(item){return JSON.stringify([item.id,item.kind,item.rows.map(r=>[r.uid,r.text,r.start,r.end]),item.detail,item.title,item.assetId,item.referenceAssetId,item.shortOrder]);}
+function signature(item){
+ const fields=[item.id,item.kind,item.rows.map(r=>[r.uid,r.text,r.start,r.end]),item.detail,item.title,item.assetId,item.referenceAssetId,item.shortOrder];
+ if(item.phrase)fields.push(item.action,item.phrase);
+ return JSON.stringify(fields);
+}
 async function show(data){
  if(!Array.isArray(data.rows)||!Array.isArray(data.annotations))throw Error('請選擇 EditCue 剪輯包或 JSON 工作檔');
  const lookup=new Map(data.rows.map((r,i)=>[r.uid,{...r,i,seq:r.seq||i+1}]));
- const notes=(data.redNotes||[]).map(n=>({id:n.id,kind:'other',detail:n.text,rowIds:[n.afterUid||data.rows[0]?.uid]}));
+ const notes=(data.redNotes||[]).map(n=>({id:n.id,kind:'other',detail:n.text,phrase:n.phrase,action:n.action,rowIds:[n.afterUid||data.rows[0]?.uid]}));
  const all=[...data.annotations,...notes].map(c=>({...c,rows:(c.rowIds||[]).map(id=>lookup.get(id)).filter(Boolean).sort((a,b)=>a.i-b.i)})).filter(c=>c.rows.length);
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([data.title,data.sourceName,data.rows.map(r=>r.uid)])));
  key='editcue:editor-beta:'+Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
@@ -52,17 +56,25 @@ function assetMarkup(id){
 }
 function rowMarkup(c,n){
  const r=c.rows,first=r[0],last=r.at(-1),done=checks.has(c.signature);let info='';
- if(c.kind==='cut'){
+ const phrase=typeof c.phrase?.source==='string'?c.phrase:null;
+ const phraseCut=phrase&&c.action==='cut';
+ if(phrase){
+  const before=phrase.source.slice(0,phrase.start),target=phrase.source.slice(phrase.start,phrase.end),after=phrase.source.slice(phrase.end);
+  const tag=phraseCut?'del':'mark';
+  info='<p class="line">「'+escape(before)+'<'+tag+'>'+escape(target)+'</'+tag+'>'+escape(after)+'」</p>';
+  if(phraseCut)info+='<p class="line">剪後保留「'+escape(before+after)+'」</p>';
+ }else if(c.kind==='cut'){
   let a=first.i-1,b=last.i+1;while(cuts.has(a))a--;while(cuts.has(b))b++;
   const previous=project.rows[a],next=project.rows[b];
   const side=(row,edge)=>row?escape(row.text):'<small>'+edge+'</small>';
   info='<div class="cut-context"><p>'+side(previous,'片頭')+'</p><p class="removed">（'+escape(r.map(x=>x.text).join(' '))+'）</p><p>'+side(next,'片尾')+'</p></div>';
  }else{info='<p class="line">'+escape('「'+first.text+'」'+(last.i!==first.i?' → 「'+last.text+'」':''))+'</p>'}
- const label=c.kind==='short'?'第 '+n+' 段':names[c.kind]||'其他需求';
+ const label=phrase?(phraseCut?'只剪選取文字':'文字註記'):c.kind==='short'?'第 '+n+' 段':names[c.kind]||'其他需求';
  const extra=[...new Set([c.title,c.detail].filter(Boolean))].join('　');
  const speech=escape(r.map(x=>x.text).join(' '));
- const context=c.kind==='cut'?'':'<details><summary>展開這段台詞</summary><p class="line">'+speech+'</p></details>';
- return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+(Object.hasOwn(names,c.kind)?c.kind:'other')+'">'+escape(label)+'</span><span class="meta">'+escape(range(c))+'</span></div>'+info+(extra?'<p class="line">'+escape(extra)+'</p>':'')+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape(label+'，字幕 '+first.seq+'，完成')+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
+ const context=c.kind==='cut'||phrase?'':'<details><summary>展開這段台詞</summary><p class="line">'+speech+'</p></details>';
+ const style=phraseCut?'cut':Object.hasOwn(names,c.kind)?c.kind:'other';
+ return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+style+'">'+escape(label)+'</span><span class="meta">'+(phrase?'字幕位置　':'')+escape(range(c))+'</span></div>'+info+(extra?'<p class="line">'+escape(extra)+'</p>':'')+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape(label+'，字幕 '+first.seq+'，完成')+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
 }
 function progress(){el('progress').textContent='✓ 已完成　'+visibleItems.filter(c=>checks.has(c.signature)).length+' / '+visibleItems.length}
 function render(){
@@ -75,7 +87,10 @@ function render(){
   groups=[['短影音',list]];
  }else{
   const main=items.filter(c=>!['highlight','short'].includes(c.kind));
-  if(el('sort').value==='cut')main.sort((a,b)=>Number(b.kind==='cut')-Number(a.kind==='cut')||a.rows[0].i-b.rows[0].i);
+  if(el('sort').value==='cut'){
+   const deletes=cue=>cue.kind==='cut'||(cue.phrase&&cue.action==='cut');
+   main.sort((a,b)=>Number(!!deletes(b))-Number(!!deletes(a))||a.rows[0].i-b.rows[0].i);
+  }
   groups=[['片頭預告',items.filter(c=>c.kind==='highlight')],['正片',main]];
  }
  visibleItems=groups.flatMap(([,list])=>list);

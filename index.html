@@ -458,6 +458,14 @@ html,body,.shell{background:#fff!important}
 
 /* 搜尋、取代與整段標記：黑白介面不占用剪輯標示用色 */
 .txrow,.txrow .speech,.txrow .time,.txrow .line-number{user-select:none;-webkit-user-select:none}
+.txrow .speech,.txrow .speech *{user-select:text;-webkit-user-select:text}
+.txrow .speech{cursor:text}
+#toolBar.phrase-selection .tool:not([data-kind="cut"]):not([data-kind="red-note"]){display:none}
+.red-note.phrase-note{grid-template-columns:minmax(0,1fr) 28px}
+.phrase-note-label{font-size:14px;font-weight:750;overflow-wrap:anywhere}
+.phrase-note-label small{display:block;font-size:13px;font-weight:500}
+.red-note.phrase-note textarea{grid-column:1}
+.red-note.phrase-note .red-note-remove{grid-column:2;grid-row:1}
 .txrow textarea,.txrow input{user-select:text!important;-webkit-user-select:text!important}
 ::selection{background:#111;color:#fff}
 .txrow.selected,.txrow.selected:not(.mark-cut):not(.range-yellow):not(.range-green):not(.range-highlight){outline:2px solid #111!important;outline-offset:-2px;border-color:#111!important}
@@ -877,6 +885,7 @@ let reviewChecks={},reviewMode=false,reviewPendingOnly=false,reviewExpanded=new 
 let reviewShorts=false;
 const matchesByRow=new Map();
 let searchRecords=[],searchActiveIndex=0,searchOpen=false,replaceExpanded=false,transcriptPointerRange=null;
+let selectedPhrase=null;
 const HISTORY_MAX=60;
 function historySnapshot(){return JSON.stringify({annotations,redNotes,editedRows:rows.map(r=>({uid:r.uid,text:r.text,editedText:r.editedText}))});}
 function updateUndoButtons(){if($('undoBtn'))$('undoBtn').disabled=!undoStack.length;if($('redoBtn'))$('redoBtn').disabled=!redoStack.length}
@@ -907,6 +916,14 @@ function cueRangeLabel(a){
 let sourceType='',sourceRawText='',originalDocxBase64='',originalSubtitleBase64='';
 const safeText=s=>String(s??'');
 function escapeHtml(s){return safeText(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function phraseNoteText(note){
+ const phrase=note.phrase;
+ if(!phrase)return note.text||'';
+ const before=phrase.source.slice(0,phrase.start),target=phrase.source.slice(phrase.start,phrase.end),after=phrase.source.slice(phrase.end);
+ const context=`原句「${before}〔${target}〕${after}」`;
+ if(note.action==='cut')return `只剪掉「${target}」｜${context}｜剪後保留「${before+after}」`;
+ return `註記「${target}」｜${context}${note.text?.trim()?'｜'+note.text.trim():''}`;
+}
 function escXml(s){return safeText(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;')}
 function cleanFileName(s){return safeText(s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,80)||'EditCue'}
 function asClock(t){return (t||'').replace(',', '.').replace(/^00:/,'')}
@@ -978,13 +995,17 @@ function jumpToSubtitle(number){
 }
 
 function selectionIndices(){return [...selected].sort((a,b)=>a-b)}
-function setSelection(set){selected=new Set(set);paintSelection();renderInspector()}
+function setSelection(set,phrase=null){selected=new Set(set);selectedPhrase=phrase;paintSelection();renderInspector()}
 function paintSelection(){const s=selectionIndices();$('toolBar').classList.toggle('open',s.length>0&&rows.length>0&&!window._showInspector&&!editId);
+ if(!s.length)selectedPhrase=null;
+ $('toolBar').classList.toggle('phrase-selection',!!selectedPhrase);
  const cutCount=s.filter(i=>rows[i]&&rowIsCut(rows[i].uid)).length;
  const cutTool=$('toolBar').querySelector('[data-kind="cut"]'),cutText=cutTool?.querySelector('span');
  const allCut=s.length>0&&cutCount===s.length;
- if(cutText)cutText.textContent=allCut?'取消剪掉':'剪掉';
- if(cutTool){cutTool.title=allCut?'取消選取範圍的剪掉標示':cutCount?'補上尚未標示剪掉的字幕':'將選取範圍標示為剪掉';cutTool.setAttribute('aria-label',allCut?'取消剪掉':'剪掉')}
+ const cutLabel=selectedPhrase?'只剪選取文字':allCut?'取消剪掉':'剪掉';
+ if(cutText)cutText.textContent=cutLabel;
+ if(cutTool){cutTool.title=selectedPhrase?'只標示剪掉反白的文字':allCut?'取消選取範圍的剪掉標示':cutCount?'補上尚未標示剪掉的字幕':'將選取範圍標示為剪掉';cutTool.setAttribute('aria-label',cutLabel)}
+ $('toolBar').querySelector('[data-kind="red-note"] span').textContent=selectedPhrase?'註記選取文字':'其他備註';
 
  // 快速標示的所有字幕已套用時，同一個按鈕會明確寫出「取消」，混合狀態只會補上標示。
  for(const kind of ['highlight','short']){const button=$('toolBar').querySelector(`[data-kind="${kind}"]`),text=button?.querySelector('span');if(!button||!text)continue;
@@ -1044,9 +1065,12 @@ function rowMarkup(r,i){
  ${rangeControls}
  </div>`;
 }
-function redNoteMarkup(note){return `<div class="red-note" data-red-id="${escapeHtml(note.id)}" draggable="false">
- <button class="red-note-handle" type="button" draggable="false" data-red-drag="${escapeHtml(note.id)}" title="拖曳移動文字註記">⠿</button>
- <textarea data-red-edit="${escapeHtml(note.id)}" aria-label="紅字註記內容" placeholder="輸入需要提醒剪輯師的重點">${escapeHtml(note.text||'')}</textarea>
+function redNoteMarkup(note){
+ const phrase=note.phrase,cut=phrase&&note.action==='cut';
+ const label=phrase?phraseNoteText({...note,text:''}):'';
+ return `<div class="red-note${phrase?' phrase-note':''}" data-red-id="${escapeHtml(note.id)}" draggable="false">
+ ${phrase?`<div class="phrase-note-label">${escapeHtml(label)}</div>`:`<button class="red-note-handle" type="button" draggable="false" data-red-drag="${escapeHtml(note.id)}" title="拖曳移動文字註記">⠿</button>`}
+ ${cut?'':`<textarea data-red-edit="${escapeHtml(note.id)}" aria-label="紅字註記內容" placeholder="輸入需要提醒剪輯師的重點">${escapeHtml(note.text||'')}</textarea>`}
  <button class="red-note-remove" type="button" data-red-remove="${escapeHtml(note.id)}" title="刪除這則文字註記">×</button>
  </div>`;}
 // 搜尋所有台詞中出現的字詞；時間碼只供搜尋，不會被文字取代。
@@ -1195,7 +1219,9 @@ function cueIndexEntries(){
   const at=rows.findIndex(r=>r.uid===note.afterUid);
   if(at<0)continue;
   const r=rows[at];
-  items.push({id:'note:'+note.id,category:'other',name:'其他備註',from:r.seq||at+1,to:r.seq||at+1,at,time:r.start||'',excerpt:note.text||'',kind:'other'});
+  const kind=note.phrase&&note.action==='cut'?'cut':'other';
+  const name=note.phrase?(kind==='cut'?'局部剪掉':'文字註記'):'其他備註';
+  items.push({id:'note:'+note.id,category:kind,name,from:r.seq||at+1,to:r.seq||at+1,at,time:r.start||'',excerpt:phraseNoteText(note),kind});
  }
  return items.sort((a,b)=>a.at-b.at||a.category.localeCompare(b.category));
 }
@@ -1348,14 +1374,17 @@ function reviewEntries(shorts=reviewShorts){
  }
  if(shorts)return out;
  for(const note of redNotes){
-  if(!(note.text||'').trim())continue;
+  const detail=phraseNoteText(note);
+  if(!detail.trim())continue;
   const idx=rows.findIndex(r=>r.uid===note.afterUid),row=rows[idx];
-  out.push({key:'note:'+note.id,signature:JSON.stringify([note.afterUid||'',note.text||'']),
-   at:idx<0?-1:idx*2+1,kind:'other',name:'其他備註',
-   number:row?'字幕 '+(row.seq||idx+1)+' 後':'開頭',
-   startNumber:row?String(row.seq||idx+1):'',endNumber:'',startTime:row?.end||row?.start||'',endTime:'',
+  const phrase=note.phrase,kind=phrase&&note.action==='cut'?'phrase-cut':'other';
+  const signature=phrase?[note.afterUid,detail,phrase.start,phrase.end,row?.text]:[note.afterUid||'',note.text||''];
+  out.push({key:'note:'+note.id,signature:JSON.stringify(signature),
+   at:idx<0?-1:idx*2+1,kind,name:phrase?(kind==='phrase-cut'?'局部剪掉':'文字註記'):'其他備註',
+   number:row?'字幕 '+(row.seq||idx+1)+(phrase?'':' 後'):'開頭',
+   startNumber:row?String(row.seq||idx+1):'',endNumber:'',startTime:phrase?(row?.start||''):(row?.end||row?.start||''),endTime:'',
    startText:'',endText:'',pointOnly:true,
-   detail:note.text||'',quote:'',image:'',imageName:'',imageAssetId:''});
+   detail,quote:'',image:'',imageName:'',imageAssetId:''});
  }
  // 片頭先核對片頭預告，其餘後製指示仍依原始字幕先後排列。
  return out.sort((a,b)=>Number(b.kind==='highlight')-Number(a.kind==='highlight')||a.at-b.at||a.key.localeCompare(b.key));
@@ -1373,7 +1402,7 @@ function reviewKindColor(k){
   other:{bg:'#F1E8DB',edge:'#8D5A2A'},
   move:{bg:'#DDEAF1',edge:'#476D86'}
  };
- return colors[k]||{bg:'#EEEEEE',edge:'#666666'};
+ return colors[k==='phrase-cut'?'cut':k]||{bg:'#EEEEEE',edge:'#666666'};
 }
 function reviewBoundary(label,number,time,excerpt){
  const content=number?'字幕 '+escapeHtml(String(number)):'';
@@ -1399,6 +1428,7 @@ function reviewCutMarkup(item){
   +'</div>';
 }
 function reviewCategory(kind){
+ if(kind==='phrase-cut')return 'cut';
  return kind==='card'||kind==='visual'?'card':['highlight','cut','textcard'].includes(kind)?kind:'other';
 }
 function reviewMatches(item,keyword){
@@ -1828,7 +1858,7 @@ let wordNavIdBase=50000,wordNavPrefix='EditCueNext_';
 function mainWordCues(){return noteOrder().filter(a=>a.kind!=='highlight'&&a.kind!=='short')}
 function wordNavItems(){
   const cues=mainWordCues().map((cue,i)=>({type:'cue',id:cue.id,position:sourceRowAt(cue)?.firstIndex*2,order:i})).filter(x=>Number.isFinite(x.position));
-  const notes=redNotes.filter(n=>(n.text||'').trim()).map((n,i)=>{
+  const notes=redNotes.filter(n=>phraseNoteText(n).trim()).map((n,i)=>{
     const p=n.afterUid?rows.findIndex(r=>r.uid===n.afterUid):-1;
     return {type:'red',id:n.id,position:p<0?-1:p*2+1,order:i};
   });
@@ -1889,7 +1919,7 @@ function cueGroupParagraph(group){
 function cueParagraph(a){return cueGroupParagraph([a])}
 
 function redNoteParagraph(note){
-  const text=typeof note==='string'?note:note.text||'';
+  const text=typeof note==='string'?note:phraseNoteText(note);
   const base=pXml(text,{bold:true,color:'D00000'});
   if(typeof note==='string')return base;
   const jump=wordNavMarkup('red',note.id);
@@ -1947,7 +1977,7 @@ async function makeTextPreservedDocx(){const raw=sourceRawText||rows.map(r=>[r.s
  const key=target<0?-1:sourceMap.get(target)?.to;
  if(key===undefined)continue;if(!notesAfter.has(key))notesAfter.set(key,[]);notesAfter.get(key).push({type:'red',note:n});}
  const parts=[];const insertCues=(list)=>{if(!list?.length)return;parts.push(cueGroupParagraph(list));for(const a of list){const ref=mediaById.get(a.referenceAssetId);if(ref)parts.push(wImagePara(ref))}};
- const insertRed=(entries)=>{for(const entry of entries||[]){if(entry.note?.text?.trim())parts.push(redNoteParagraph(entry.note))}};
+ const insertRed=(entries)=>{for(const entry of entries||[]){if(phraseNoteText(entry.note).trim())parts.push(redNoteParagraph(entry.note))}};
  insertRed(notesAfter.get(-1));
  lines.forEach((text,i)=>{insertCues(notesBefore.get(i));const uid=rowPerLine.get(i),clr=uid?colorForRow(uid):null;const cut=uid&&rowIsCut(uid);
  // 原始編號、時間碼、空行維持原樣；刪除線只作用在台詞行。
@@ -2156,7 +2186,7 @@ function renderCueManager(){
  const selections=selectionIndices(),first=rows[selections[0]],last=rows[selections.at(-1)];
  const scope=first&&last?`字幕 ${first.seq||selections[0]+1}${first.uid===last.uid?'':'–'+(last.seq||selections.at(-1)+1)}`:'已選取範圍';
  panel.innerHTML=`<div class="cue-manage-head"><div><b>管理已套用標示</b><br><small>${escapeHtml(scope)} · ${items.length} 則</small></div><button type="button" class="cue-manage-close" data-manage-close aria-label="關閉標示管理">×</button></div><div class="cue-manage-list">${items.map(item=>{
-  if(item.type==='red-note')return `<div class="cue-manage-item"><div class="cue-manage-name">其他備註｜${escapeHtml(item.info.text||'空白備註')}</div><div class="cue-manage-actions"><button type="button" class="cue-cancel" data-manage-remove-note="${escapeHtml(item.id)}">取消這則備註</button></div></div>`;
+  if(item.type==='red-note')return `<div class="cue-manage-item"><div class="cue-manage-name">${escapeHtml(item.info.phrase?phraseNoteText(item.info):'其他備註｜'+(item.info.text||'空白備註'))}</div><div class="cue-manage-actions"><button type="button" class="cue-cancel" data-manage-remove-note="${escapeHtml(item.id)}">取消這則備註</button></div></div>`;
   const a=item.info,count=a.rowIds.filter(id=>chosen.has(id)).length,all=a.rowIds.length===count;
   const asset=assetById(a.assetId),label=findKind(a.kind).label+(asset?' · '+asset.name:'');
   return `<div class="cue-manage-item"><div class="cue-manage-name">${escapeHtml(label)}</div><div class="cue-manage-scope">${escapeHtml(cueRangeLabel(a))}</div><div class="cue-manage-actions"><button type="button" data-manage-edit="${escapeHtml(item.id)}">修改</button><button type="button" class="cue-cancel" data-manage-remove="${escapeHtml(item.id)}">${all?'取消這則標示':`取消所選 ${count} 段`}</button></div></div>`;
@@ -2200,6 +2230,7 @@ function cancelCutsForIds(ids){
  mergeContiguousCuts();window._selectedQuote='';setSelection([]);refreshAll();markDirty();toast('已取消選取範圍的剪掉 · 可復原');return true;
 }
 function quickCue(type){
+ if(type==='cut'&&selectedPhrase){insertPhraseNote('cut');return}
  const s=selectionIndices();if(!s.length){toast('請先選取逐字稿');return}
  const selectedIds=s.map(i=>rows[i].uid),ids=canSpanCuts(type)?trimCutEdges(selectedIds):selectedIds;
  if(!ids.length){toast('範圍內的字幕都已標為剪掉');return}
@@ -2403,17 +2434,35 @@ $('fastMarkApply').addEventListener('click',applyFastMarkPlans);
 document.addEventListener('pointerdown',e=>{if(fastMarkOpen&&!e.target.closest('#fastMarkPanel,#fastMarkBtn'))setFastMarkOpen(false)});
 
 $('toolBar').addEventListener('click',e=>{const b=e.target.closest('[data-kind]');if(!b)return;const k=b.dataset.kind;editId=null;setKind(k);if(k==='red-note'){insertRedNote();return}if(selected.size&&['cut','highlight','short'].includes(k))quickCue(k)});
-// 按住滑鼠拖曳字幕列即可選取整個段落範圍；時間碼、編號不被原生反白。
+// 單列內反白是文字範圍，跨字幕列拖曳仍選取整段。
+function readPhraseSelection(speech,index){
+ if(!speech)return null;
+ const selection=window.getSelection();
+ if(!selection?.rangeCount||selection.isCollapsed)return null;
+ const range=selection.getRangeAt(0);
+ if(!speech.contains(range.startContainer)||!speech.contains(range.endContainer))return null;
+ const source=rows[index]?.text;
+ if(!source||speech.textContent!==source)return null;
+ const prefix=range.cloneRange();
+ prefix.selectNodeContents(speech);
+ prefix.setEnd(range.startContainer,range.startOffset);
+ const start=prefix.toString().length, end=start+range.toString().length;
+ if((start===0&&end===source.length)||!source.slice(start,end).trim())return null;
+ return {source,start,end};
+}
 $('transcript').addEventListener('pointerdown',e=>{
  if(e.button!==0||e.pointerType==='touch'||!rows.length)return;
  if(e.target.closest('button,input,textarea,select,[data-cue],[data-range-id],.red-note,.sourceimg'))return;
  const el=e.target.closest('.txrow');if(!el)return;
- transcriptPointerRange={start:+el.dataset.i,end:+el.dataset.i,x:e.clientX,y:e.clientY,active:false,pointerId:e.pointerId};
+ transcriptPointerRange={start:+el.dataset.i,end:+el.dataset.i,x:e.clientX,y:e.clientY,speech:e.target.closest('.speech'),active:false,pointerId:e.pointerId};
 });
 document.addEventListener('pointermove',e=>{
  const p=transcriptPointerRange;if(!p||e.pointerId!==p.pointerId||activeAssetDrag||rangeDrag||pointerNoteDrag)return;
  if(!p.active&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<6)return;
+ const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('.txrow');
+ if(p.speech&&!p.active&&(!hit||+hit.dataset.i===p.start))return;
  p.active=true;
+ selectedPhrase=null;
  const scroll=$('transcript'),box=scroll.getBoundingClientRect();
  if(e.clientY>box.bottom-30)scroll.scrollTop+=16;else if(e.clientY<box.top+30)scroll.scrollTop-=16;
  const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('.txrow');
@@ -2427,7 +2476,17 @@ document.addEventListener('pointermove',e=>{
 document.addEventListener('pointerup',e=>{
  const p=transcriptPointerRange;if(!p||e.pointerId!==p.pointerId)return;
  transcriptPointerRange=null;
- if(!p.active)return;
+ if(!p.active){
+  const phrase=readPhraseSelection(p.speech,p.start);
+  if(!phrase)return;
+  suppressClickOnce=true;
+  setTimeout(()=>{suppressClickOnce=false},0);
+  anchor=p.start;
+  lastSelectionRect=p.speech.getBoundingClientRect();
+  editId=null;window._showInspector=false;window._selectedQuote='';
+  setSelection([p.start],phrase);
+  return;
+ }
  const next=[];for(let i=Math.min(p.start,p.end);i<=Math.max(p.start,p.end);i++)next.push(i);
  window.getSelection()?.removeAllRanges();window._selectedQuote=next.map(i=>rows[i].text).join(' ');
  suppressClickOnce=true;anchor=p.start;
@@ -2459,8 +2518,23 @@ $('transcript').addEventListener('dblclick',e=>{
  input.addEventListener('keydown',ev=>{if(ev.isComposing||ev.keyCode===229)return;if(ev.key==='Escape'){ev.preventDefault();finish(false)}else if(ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();finish(true)}});
  input.addEventListener('blur',()=>finish(true));
 });
+function insertPhraseNote(action){
+ const row=rows[selectionIndices()[0]],phrase=selectedPhrase;
+ if(!phrase||!row||row.text!==phrase.source){toast('請重新反白要標記的文字');return}
+ if(action==='cut'&&rowIsCut(row.uid)){toast('這段已標示整段剪掉');return}
+ const same=redNotes.find(note=>note.afterUid===row.uid&&note.action===action&&note.phrase?.source===phrase.source&&note.phrase.start===phrase.start&&note.phrase.end===phrase.end);
+ if(same){toast('這幾個字已有相同標記');$('transcript').querySelector(`[data-red-edit="${same.id}"]`)?.focus();return}
+ pushUndo();
+ const id=newCueId();
+ redNotes.push({id,afterUid:row.uid,text:'',phrase,action});
+ window.getSelection()?.removeAllRanges();
+ setSelection([]);renderRows();markDirty();
+ if(action==='cut')toast('已標示只剪掉選取文字');
+ else $('transcript').querySelector(`[data-red-edit="${id}"]`)?.focus();
+}
 // 紅字註記只附加在字幕之間，始終保留原始字幕的排列與內容。
 function insertRedNote(){if(!rows.length){toast('請先匯入逐字稿');return}
+ if(selectedPhrase){insertPhraseNote('note');return}
  const indices=selectionIndices();const afterUid=indices.length?rows[indices.at(-1)]?.uid:null;
  pushUndo();const id='red'+Date.now()+Math.random().toString(36).slice(2);redNotes.push({id,afterUid:afterUid||null,text:''});
  setSelection([]);renderRows();markDirty();const t=$('transcript').querySelector(`[data-red-edit="${id}"]`);t?.scrollIntoView({block:'center',behavior:'smooth'});t?.focus();}
