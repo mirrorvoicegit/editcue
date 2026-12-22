@@ -666,15 +666,16 @@ html,body,.shell{background:#fff!important}
 .cue-summary-item.kind-card,.cue-summary-item.kind-visual{background:#B8F0D2!important;border-color:#27785B!important}
 .cue-summary-item.kind-card .cue-summary-title,.cue-summary-item.kind-visual .cue-summary-title{color:#171717!important}
 .cue-summary-item.kind-textcard,.cue-summary-item.kind-textcard .cue-summary-title{color:#0054C8!important;border-color:#0054C8!important}
-.txrow.textcard-overlap-row .txbody{position:relative;align-self:stretch}
-.txrow.textcard-overlap-row .txbody::before{content:"";position:absolute;left:-9px;top:0;bottom:-15px;width:3px;background:#0054C8;pointer-events:none}
-.txrow.textcard-overlap-row:not(.textcard-overlap-start) .txbody::before{top:-15px}
-.txrow.textcard-overlap-end .txbody::before{bottom:0}
-.textcard-overlap-summary{display:grid;gap:4px;margin-bottom:10px}
-.textcard-overlap-summary>strong{font-size:12px;color:#0054C8}
-.textcard-overlap-item{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px}
-.textcard-overlap-item .cue-summary-title{padding:0;font-size:14px;text-align:left;white-space:normal;overflow-wrap:anywhere}
-.textcard-overlap-item .cue-summary-range{font-size:11px}
+.textcard-overlap-block{margin:8px 0 10px;border:1px solid #9EBCE6;border-left:4px solid #0054C8;border-radius:5px;background:#EFF5FD;box-shadow:0 2px 5px #17365D1F}
+.textcard-overlap-block>.txrow{margin:0}
+.textcard-overlap-block>.txrow:last-child{border-bottom:1px solid transparent!important}
+.textcard-overlap-header{padding:10px 14px;background:#DCEAFF;border-bottom:1px solid #9EBCE6;border-radius:3px 3px 0 0}
+.textcard-overlap-item{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:#18375E}
+.textcard-overlap-item+.textcard-overlap-item{margin-top:6px}
+.textcard-overlap-item.is-continuing{font-size:12px;color:#344A68}
+.textcard-overlap-item .cue-summary-title{padding:0;color:inherit;font-size:16px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.textcard-overlap-item.is-continuing .cue-summary-title{font-size:13px}
+.textcard-overlap-item .cue-summary-range{font-size:12px;color:inherit;white-space:nowrap}
 .txrow.range-preview.preview-highlight{background:#FFEB00!important;box-shadow:inset 4px 0 #A78E00!important}
 .txrow.range-preview.preview-card,.txrow.range-preview.preview-visual{background:#B8F0D2!important;box-shadow:inset 4px 0 #27785B!important}
 .txrow.range-preview.preview-textcard{background:#fff!important;box-shadow:inset 4px 0 #0054C8!important}
@@ -1055,7 +1056,24 @@ function toggleRow(index,e={}){if(e.shiftKey&&anchor>=0){const a=Math.min(anchor
 function annotationsForRow(id){return noteOrder().filter(a=>a.rowIds.includes(id))}
 function visualCardFor(uid){return noteOrder().find(a=>(a.kind==='card'||a.kind==='visual')&&a.rowIds.includes(uid))}
 function isFirstCueRow(a,uid){return sourceRowAt(a)?.first?.uid===uid}
-function rowMarkup(r,i){
+function textcardOverlapHeader(cards,start){
+ const entries=cards.map(cue=>({cue,range:sourceRowAt(cue)}));
+ // 長字卡若涵蓋另一張字卡，將它放在較小的提示列。
+ for(const item of entries){
+  const {firstIndex,lastIndex}=item.range;
+  item.continues=entries.some(({range})=>firstIndex<=range.firstIndex&&lastIndex>=range.lastIndex&&
+   (firstIndex<range.firstIndex||lastIndex>range.lastIndex));
+ }
+ entries.sort((a,b)=>Number(b.continues)-Number(a.continues));
+ return `<div class="textcard-overlap-header">${entries.map(({cue,range,continues})=>{
+  const first=range.first.seq||range.firstIndex+1,last=range.last.seq||range.lastIndex+1;
+  const text=(cue.detail?.trim()||cue.title?.trim()||'').split(/\r?\n/,1)[0];
+  const label=text.length>64?text.slice(0,64)+'…':text;
+  const example=range.firstIndex===start?assetById(cue.referenceAssetId):null;
+  return `<div class="textcard-overlap-item${continues?' is-continuing':''}">${continues?'<span>持續顯示</span>':''}<button class="cue-summary-title" type="button" data-cue="${escapeHtml(cue.id)}" title="${escapeHtml('修改字卡'+(text?'｜'+text:''))}">${escapeHtml(label||'字卡 '+cueOrdinal(cue))}</button><span class="cue-summary-range">字幕 ${escapeHtml(first===last?first:first+'–'+last)}</span>${example?.dataUrl?`<button class="cue-mini-preview" type="button" data-preview-cue="${escapeHtml(example.id)}" title="預覽字卡範例：${escapeHtml(example.name)}"><img src="${example.dataUrl}" alt="字卡範例：${escapeHtml(example.name)}"></button>`:''}</div>`;
+ }).join('')}</div>`;
+}
+function rowMarkup(r,i,overlaps){
  const anns=annotationsForRow(r.uid),cut=anns.some(a=>a.kind==='cut');
  const graphic=visualCardFor(r.uid);
  const previousGraphic=i>0?visualCardFor(rows[i-1].uid):null;
@@ -1065,26 +1083,14 @@ function rowMarkup(r,i){
  const highlightClass=highlight?' range-highlight':'';
  const textcards=anns.filter(a=>a.kind==='textcard');
  const inkClass=!cut?(textcards.length?' ink-textcard':isShort?' ink-short':highlight?' ink-highlight':''):'';
- const overlaps=!cut&&textcards.length>1;
- const sameTextcards=uid=>{
-  const adjacent=annotationsForRow(uid).filter(a=>a.kind==='textcard');
-  return adjacent.length===textcards.length&&adjacent.every(a=>textcards.includes(a));
- };
- const overlapStart=overlaps&&!sameTextcards(rows[i-1]?.uid);
- const overlapEnd=overlaps&&!sameTextcards(rows[i+1]?.uid);
- const overlapSummary=overlapStart?`<div class="textcard-overlap-summary"><strong>同時顯示的字卡</strong>${textcards.map(a=>{
-  const range=sourceRowAt(a),first=range.first.seq||range.firstIndex+1,last=range.last.seq||range.lastIndex+1;
-  const text=(a.title?.trim()||a.detail?.trim()||'').split(/\r?\n/,1)[0],label=text.length>60?text.slice(0,60)+'…':text;
-  const example=range.first.uid===r.uid?assetById(a.referenceAssetId):null;
-  return `<div class="textcard-overlap-item"><button class="cue-summary-title" type="button" data-cue="${escapeHtml(a.id)}" title="${escapeHtml('修改字卡 '+cueOrdinal(a)+(text?'｜'+text:''))}">${escapeHtml(label||'字卡 '+cueOrdinal(a))}</button><span class="cue-summary-range">字幕 ${escapeHtml(first===last?first:first+'–'+last)}</span>${example?.dataUrl?`<button class="cue-mini-preview" type="button" data-preview-cue="${escapeHtml(example.id)}" title="預覽字卡範例：${escapeHtml(example.name)}"><img src="${example.dataUrl}" alt="字卡範例：${escapeHtml(example.name)}"></button>`:''}</div>`;
- }).join('')}</div>`:'';
  // 起點及終點獨立調整，避免第一個把手誤改最後一句；重疊時按需顯示。
  const adjustable=['cut','highlight','short','card','visual','textcard'];
  const startingCues=anns.filter(a=>adjustable.includes(a.kind)&&isFirstCueRow(a,r.uid)&&sourceRowAt(a)?.last?.uid!==r.uid);
  const endingCues=anns.filter(a=>adjustable.includes(a.kind)&&sourceRowAt(a)?.last?.uid===r.uid);
  const handles=[...startingCues.map(a=>({a,boundary:'start'})),...endingCues.map(a=>({a,boundary:canSpanCuts(a.kind)&&isFirstCueRow(a,r.uid)?'expand':'end'}))];
+ const numberedHandles=overlaps&&handles.filter(({a})=>a.kind==='textcard').length>1;
  const rangeControls=handles.length?`<div class="range-handle-group">${handles.map(({a,boundary})=>{
-  const name=overlaps&&a.kind==='textcard'?'字卡 '+cueOrdinal(a)+' ':(isPicture(a.kind)?'圖卡':escapeHtml(findKind(a.kind).label));
+  const name=overlaps&&a.kind==='textcard'?(numberedHandles?'字卡 '+cueOrdinal(a)+' ':'字卡'):(isPicture(a.kind)?'圖卡':escapeHtml(findKind(a.kind).label));
   const label=boundary==='expand'?'↕ 拉出範圍':name+(boundary==='start'?'起點':'終點');
   const hint=boundary==='expand'?'往上或往下拖曳，設定'+name+'範圍':'拖曳調整'+label;
   return `<button class="range-handle" data-range-id="${escapeHtml(a.id)}" data-range-kind="${escapeHtml(a.kind)}" data-range-boundary="${boundary}" type="button" aria-label="${hint}" title="${hint}">${label}</button>`;
@@ -1104,10 +1110,9 @@ function rowMarkup(r,i){
   return `<div class="cue-summary-item kind-${a.kind}"><button class="cue-summary-title" type="button" data-cue="${escapeHtml(a.id)}" title="修改${base}">${escapeHtml(base)}${a.kind==='card'||a.kind==='visual'?' '+escapeHtml(deliveryAssetNumber(a)):a.kind==='textcard'?' '+escapeHtml(cueOrdinal(a)):''}</button><span class="cue-summary-range">字幕 ${escapeHtml(seq)} · ${escapeHtml(time)}</span>${context?`<span class="cue-summary-context">${escapeHtml(context)}</span>`:''}${asset?.dataUrl&&(a.kind==='card'||a.kind==='visual')?`<button class="cue-mini-preview" type="button" data-preview-cue="${escapeHtml(asset.id)}" title="預覽${escapeHtml(asset.name)}"><img src="${asset.dataUrl}" alt="${escapeHtml(asset.name)}"></button>`:''}${a.kind==='textcard'&&example?.dataUrl?`<button class="cue-mini-preview" type="button" data-preview-cue="${escapeHtml(example.id)}" title="預覽字卡範例：${escapeHtml(example.name)}"><img src="${example.dataUrl}" alt="字卡範例：${escapeHtml(example.name)}"></button>`:''}</div>`;
  }).join('')}</div>`:'';
  const noteDetails=firstMarks.filter(a=>['captions','other','move'].includes(a.kind)&&(a.detail||a.title||a.referenceAssetId));
- const overlapClass=overlaps?' textcard-overlap-row'+(overlapStart?' textcard-overlap-start':'')+(overlapEnd?' textcard-overlap-end':''):'';
- return `<div class="txrow${anns.length?' hasmarks':''}${cut?' mark-cut':''}${shade}${graphicSeparator}${highlightClass}${isShort?' range-short':''}${inkClass}${overlapClass}${selected.has(i)?' selected':''}" data-i="${i}" draggable="false">
+ return `<div class="txrow${anns.length?' hasmarks':''}${cut?' mark-cut':''}${shade}${graphicSeparator}${highlightClass}${isShort?' range-short':''}${inkClass}${selected.has(i)?' selected':''}" data-i="${i}" draggable="false">
  <div class="time">${renderSearchTime(r,i)}<div class="line-number">${escapeHtml(r.seq||i+1)}</div></div>
- <div class="txbody">${head}${overlapSummary}<div class="speech" data-speech-index="${i}" title="雙擊即可修改錯字">${renderSearchSpeech(r.text||'（無台詞）',i,cut?[]:phraseCutRanges(r))}</div>
+ <div class="txbody">${head}<div class="speech" data-speech-index="${i}" title="雙擊即可修改錯字">${renderSearchSpeech(r.text||'（無台詞）',i,cut?[]:phraseCutRanges(r))}</div>
  ${otherMarks.length?`<div class="rowtags">${otherMarks.map(a=>`<button class="tag ${a.kind}" data-cue="${escapeHtml(a.id)}" title="點選修改或移除">${escapeHtml(findKind(a.kind).label)}${assetById(a.assetId)?' · '+escapeHtml(window._exportCodes?.get(a.assetId)||assetById(a.assetId).code):''}</button>`).join('')}</div>`:''}
  ${noteDetails.length?noteDetails.map(a=>`<div class="cue-inline-note" data-cue="${escapeHtml(a.id)}" title="點選修改標示">${a.detail?`<span class="cue-inline-text">${escapeHtml(a.detail)}</span>`:(!a.assetId&&a.title)?`<span class="cue-inline-text">${escapeHtml(a.title)}</span>`:''}${a.referenceAssetId&&assetById(a.referenceAssetId)?`<img src="${assetById(a.referenceAssetId).dataUrl}" alt="特殊需求參考圖片" class="cue-inline-image">`:''}</div>`).join(''):''}
  ${r.images?.length?'<div>'+r.images.slice(0,4).map(src=>`<img class="sourceimg" src="${src}" alt="原始參考圖片">`).join('')+'</div>':''}</div>
@@ -1215,10 +1220,29 @@ function applyTranscriptReplacement(all=false){
 }
 function renderRows(){const host=$('transcript');if(!rows.length){host.innerHTML=`<div class="blank" id="emptyState"><div class="blankicon"><svg class="ic" style="width:29px;height:29px"><use href="#i-file"/></svg></div><h2>請上傳檔案</h2><label class="blankbtn native-upload">選擇檔案<input class="native-upload-input" type="file" data-native-upload="all" accept=".docx,.srt,.vtt,.txt,.json,.pptx,.pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,image/*" multiple aria-label="選擇檔案上傳"></label><span class="blanksmall">可上傳逐字稿、圖片、PPTX、PDF 與工作檔（JSON）</span></div>`;return}
  recomputeSearchRecords();refreshSearchPanel();
+ const textcardsByRow=new Map();
+ for(const cue of noteOrder().filter(a=>a.kind==='textcard')){
+  for(const uid of cue.rowIds){
+   if(!textcardsByRow.has(uid))textcardsByRow.set(uid,[]);
+   textcardsByRow.get(uid).push(cue);
+  }
+ }
  let html=redNotes.filter(n=>!n.afterUid).map(redNoteMarkup).join('');
+ let overlapEnd=-1;
  for(let i=0;i<rows.length;i++){
-  html+=rowMarkup(rows[i],i);
+  const cards=textcardsByRow.get(rows[i].uid);
+  if(i>overlapEnd&&cards?.length>1){
+   overlapEnd=i;
+   while(overlapEnd+1<rows.length){
+    const next=textcardsByRow.get(rows[overlapEnd+1].uid);
+    if(next?.length!==cards.length||!next.every((cue,index)=>cue===cards[index]))break;
+    overlapEnd++;
+   }
+   html+=`<div class="textcard-overlap-block">${textcardOverlapHeader(cards,i)}`;
+  }
+  html+=rowMarkup(rows[i],i,i<=overlapEnd);
   html+=redNotes.filter(n=>n.afterUid===rows[i].uid).map(redNoteMarkup).join('');
+  if(i===overlapEnd)html+='</div>';
  }
  host.innerHTML=html;paintSelection();
 }
