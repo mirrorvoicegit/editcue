@@ -48,6 +48,7 @@ const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 const clock=v=>String(v||'').replace(/^00:/,'').replace(',','.');
 let project,items=[],cuts=new Set(),assets=new Map(),checks=new Set(),key='';
 let showShorts=false,visibleItems=[];
+const isShortSpecial=cue=>cue.kind==='captions'&&cue.editScope==='short';
 function range(item){
  const rows=item.rows,a=rows[0],b=rows.at(-1);
  return [clock(a.start)+(b.end?'–'+clock(b.end):''),'字幕 '+a.seq+(a.seq===b.seq?'':'–'+b.seq)].filter(Boolean).join('　');
@@ -55,6 +56,7 @@ function range(item){
 function signature(item){
  const fields=[item.id,item.kind,item.rows.map(r=>[r.uid,r.text,r.start,r.end]),item.detail,item.title,item.assetId,item.referenceAssetId,item.shortOrder];
  if(item.phrase)fields.push(item.action,item.phrase);
+ if(isShortSpecial(item))fields.push('short');
  return JSON.stringify(fields);
 }
 async function show(data){
@@ -69,7 +71,7 @@ async function show(data){
  cuts=new Set(all.filter(c=>c.kind==='cut').flatMap(c=>c.rows.map(r=>r.i)));
  items=all.map(c=>({...c,rows:c.kind==='cut'?c.rows:c.rows.filter(r=>!cuts.has(r.i))})).filter(c=>c.rows.length).sort((a,b)=>a.rows[0].i-b.rows[0].i);
  items.forEach((c,i)=>{c.index=i;c.signature=signature(c)});
- showShorts=items.length>0&&items.every(c=>c.kind==='short');
+ showShorts=items.length>0&&items.every(c=>c.kind==='short'||isShortSpecial(c));
  el('title').textContent=data.title||'剪輯指示';el('message').textContent='';render();
 }
 function assetMarkup(id){
@@ -124,9 +126,9 @@ function render(){
  let groups;
  if(showShorts){
   const list=items.filter(c=>c.kind==='short').sort((a,b)=>(a.shortOrder??Infinity)-(b.shortOrder??Infinity));
-  groups=[['短影音',list]];
+  groups=[['短影音',list],['短影音特殊需求',items.filter(isShortSpecial)]];
  }else{
-  const main=items.filter(c=>!['highlight','short'].includes(c.kind));
+  const main=items.filter(c=>!['highlight','short'].includes(c.kind)&&!isShortSpecial(c));
   if(el('sort').value==='cut'){
    const deletes=cue=>cue.kind==='cut'||(cue.phrase&&cue.action==='cut');
    main.sort((a,b)=>Number(!!deletes(b))-Number(!!deletes(a))||a.rows[0].i-b.rows[0].i);
@@ -134,7 +136,7 @@ function render(){
   groups=[['片頭預告',items.filter(c=>c.kind==='highlight')],['正片',main]];
  }
  visibleItems=groups.flatMap(([,list])=>list);
- el('list').innerHTML=groups.filter(([,list])=>list.length).map(([name,list])=>'<section><h2>'+name+'</h2>'+(showShorts&&project.shortTitle?'<p id="subtitle">'+escape(project.shortTitle)+'</p>':'')+list.map((c,i)=>rowMarkup(c,i+1)).join('')+'</section>').join('')||(showShorts?'<p>尚無短影音段落。</p>':'<p>這份工作檔尚未標示正片剪輯需求。</p>');
+ el('list').innerHTML=groups.filter(([,list])=>list.length).map(([name,list])=>'<section><h2>'+name+'</h2>'+(name==='短影音'&&project.shortTitle?'<p id="subtitle">'+escape(project.shortTitle)+'</p>':'')+list.map((c,i)=>rowMarkup(c,i+1)).join('')+'</section>').join('')||(showShorts?'<p>尚無短影音段落。</p>':'<p>這份工作檔尚未標示正片剪輯需求。</p>');
  progress();
 }
 const preview=el('imagePreview');
