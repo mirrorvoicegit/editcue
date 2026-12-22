@@ -666,6 +666,9 @@ html,body,.shell{background:#fff!important}
 .cue-summary-item.kind-card,.cue-summary-item.kind-visual{background:#B8F0D2!important;border-color:#27785B!important}
 .cue-summary-item.kind-card .cue-summary-title,.cue-summary-item.kind-visual .cue-summary-title{color:#171717!important}
 .cue-summary-item.kind-textcard,.cue-summary-item.kind-textcard .cue-summary-title{color:#0054C8!important;border-color:#0054C8!important}
+.textcard-overlap{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+.textcard-overlap button{padding:1px 2px;border:1px solid #0054C8;background:#fff;color:#0054C8;font-family:inherit;font-size:10px;font-weight:600;line-height:1.4;white-space:nowrap;cursor:pointer}
+.textcard-overlap button:hover,.textcard-overlap button:focus-visible{background:#0054C8;color:#fff}
 .txrow.range-preview.preview-highlight{background:#FFEB00!important;box-shadow:inset 4px 0 #A78E00!important}
 .txrow.range-preview.preview-card,.txrow.range-preview.preview-visual{background:#B8F0D2!important;box-shadow:inset 4px 0 #27785B!important}
 .txrow.range-preview.preview-textcard{background:#fff!important;box-shadow:inset 4px 0 #0054C8!important}
@@ -1054,15 +1057,20 @@ function rowMarkup(r,i){
  const graphicSeparator=graphic&&previousGraphic&&graphic.id!==previousGraphic.id&&isFirstCueRow(graphic,r.uid)?' graphic-separator':'';
  const highlight=anns.some(a=>a.kind==='highlight'),isShort=!cut&&anns.some(a=>a.kind==='short');
  const highlightClass=highlight?' range-highlight':'';
- const isTextcard=!cut&&anns.some(a=>a.kind==='textcard');
- const inkClass=!cut?(isTextcard?' ink-textcard':isShort?' ink-short':highlight?' ink-highlight':''):'';
+ const textcards=anns.filter(a=>a.kind==='textcard');
+ const inkClass=!cut?(textcards.length?' ink-textcard':isShort?' ink-short':highlight?' ink-highlight':''):'';
+ const overlapLabels=!cut&&textcards.length>1?new Map(textcards.map(a=>[a.id,'字卡 '+cueOrdinal(a)])):null;
+ const overlapBadges=overlapLabels?`<div class="textcard-overlap">${textcards.map(a=>{
+  const label=overlapLabels.get(a.id),detail=(a.detail||a.title||'').trim().split(/\r?\n/,1)[0].slice(0,60);
+  return `<button type="button" data-cue="${escapeHtml(a.id)}" aria-label="修改${label}" title="${escapeHtml(detail||label)}">${label}</button>`;
+ }).join('')}</div>`:'';
  // 起點及終點獨立調整，避免第一個把手誤改最後一句；重疊時按需顯示。
  const adjustable=['cut','highlight','short','card','visual','textcard'];
  const startingCues=anns.filter(a=>adjustable.includes(a.kind)&&isFirstCueRow(a,r.uid)&&sourceRowAt(a)?.last?.uid!==r.uid);
  const endingCues=anns.filter(a=>adjustable.includes(a.kind)&&sourceRowAt(a)?.last?.uid===r.uid);
  const handles=[...startingCues.map(a=>({a,boundary:'start'})),...endingCues.map(a=>({a,boundary:canSpanCuts(a.kind)&&isFirstCueRow(a,r.uid)?'expand':'end'}))];
  const rangeControls=handles.length?`<div class="range-handle-group">${handles.map(({a,boundary})=>{
-  const name=isPicture(a.kind)?'圖卡':escapeHtml(findKind(a.kind).label);
+  const name=overlapLabels?.get(a.id)||(isPicture(a.kind)?'圖卡':escapeHtml(findKind(a.kind).label));
   const label=boundary==='expand'?'↕ 拉出範圍':name+(boundary==='start'?'起點':'終點');
   const hint=boundary==='expand'?'往上或往下拖曳，設定'+name+'範圍':'拖曳調整'+label;
   return `<button class="range-handle" data-range-id="${escapeHtml(a.id)}" data-range-kind="${escapeHtml(a.kind)}" data-range-boundary="${boundary}" type="button" aria-label="${hint}" title="${hint}">${label}</button>`;
@@ -1083,7 +1091,7 @@ function rowMarkup(r,i){
  }).join('')}</div>`:'';
  const noteDetails=firstMarks.filter(a=>['captions','other','move'].includes(a.kind)&&(a.detail||a.title||a.referenceAssetId));
  return `<div class="txrow${anns.length?' hasmarks':''}${cut?' mark-cut':''}${shade}${graphicSeparator}${highlightClass}${isShort?' range-short':''}${inkClass}${selected.has(i)?' selected':''}" data-i="${i}" draggable="false">
- <div class="time">${renderSearchTime(r,i)}<div class="line-number">${escapeHtml(r.seq||i+1)}</div></div>
+ <div class="time">${renderSearchTime(r,i)}<div class="line-number">${escapeHtml(r.seq||i+1)}</div>${overlapBadges}</div>
  <div class="txbody">${head}<div class="speech" data-speech-index="${i}" title="雙擊即可修改錯字">${renderSearchSpeech(r.text||'（無台詞）',i,cut?[]:phraseCutRanges(r))}</div>
  ${otherMarks.length?`<div class="rowtags">${otherMarks.map(a=>`<button class="tag ${a.kind}" data-cue="${escapeHtml(a.id)}" title="點選修改或移除">${escapeHtml(findKind(a.kind).label)}${assetById(a.assetId)?' · '+escapeHtml(window._exportCodes?.get(a.assetId)||assetById(a.assetId).code):''}</button>`).join('')}</div>`:''}
  ${noteDetails.length?noteDetails.map(a=>`<div class="cue-inline-note" data-cue="${escapeHtml(a.id)}" title="點選修改標示">${a.detail?`<span class="cue-inline-text">${escapeHtml(a.detail)}</span>`:(!a.assetId&&a.title)?`<span class="cue-inline-text">${escapeHtml(a.title)}</span>`:''}${a.referenceAssetId&&assetById(a.referenceAssetId)?`<img src="${assetById(a.referenceAssetId).dataUrl}" alt="特殊需求參考圖片" class="cue-inline-image">`:''}</div>`).join(''):''}
