@@ -9,12 +9,36 @@ function buildEditorPage(data){
 const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EditCue｜剪輯師版</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#191919;font:16px/1.55 system-ui,"Microsoft JhengHei",sans-serif}header{border-bottom:1px solid #222}header div,main{max-width:920px;margin:auto;padding:16px 22px}header div,.bar,.pair{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header b{margin-right:auto}button,select,.open{font:inherit;color:inherit;border:1px solid #999;background:white;padding:5px 10px;cursor:pointer}.open{background:#171717;color:white;border-color:#171717}button:focus-visible,summary:focus-visible,select:focus-visible,label:focus-within{outline:3px solid #3484b4}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}h1{font-size:clamp(23px,4vw,32px);margin:12px 0}h2{font-size:20px;margin:26px 0 4px;border-bottom:2px solid;padding-bottom:6px}.bar{justify-content:space-between}.progress{font-variant-numeric:tabular-nums}.item{display:grid;grid-template-columns:1fr 36px;gap:8px;border-bottom:1px solid #ccc;padding:16px 0}.info{min-width:0}.tag{padding:1px 7px;font-weight:700;font-size:14px;background:#eee}.cut{background:#d9d9d9}.card,.visual{background:#b8f0d2}.highlight{background:#ffeb00}.textcard{color:#0054c8;background:#e5efff}.short{color:#bd001c;background:#ffe6ea}.meta,summary,small{font-size:14px;color:#555}.meta{font-variant-numeric:tabular-nums}.line{margin:7px 0;white-space:pre-wrap;overflow-wrap:anywhere}.check{border-radius:50%;width:28px;height:28px;padding:0;border:1.5px solid #666;margin:1px auto}.check[aria-pressed=true]{background:#191919;color:white}.item.done .tag{opacity:.7}summary{cursor:pointer;width:fit-content}details{margin-top:6px}.asset{display:flex;align-items:center;gap:10px;margin:8px 0;color:#111}.asset img{width:80px;max-height:54px;object-fit:contain}#message:empty{display:none}#message{color:#973f00}#subtitle{font-weight:700}button[hidden]{display:none}@media(max-width:520px){header div,main{padding:12px}.pair{gap:5px}.item{grid-template-columns:1fr 32px}}
-.cut-context{margin:12px 0;display:grid;gap:8px}.cut-context p{margin:0;padding:0 12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}.cut-context .removed{background:#f2f2f2;border-radius:3px;padding-block:8px;color:#484848}
+.cut-context{margin:12px 0;display:grid;gap:6px}
+.cut-context p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.cut-context .kept,.cut-context .removed{padding:6px 10px}
+.cut-context .removed{background:#f0f0f0;border-left:3px solid #8E3030;color:#444}
+.cut-context strong,.cue-lines strong{font-size:13px;color:#333}
+.cut-context .removed strong{color:#8E3030}
+.cut-context del,.phrase-cut del{color:#8E3030;text-decoration-thickness:2px}
+.cue-lines{margin:7px 0;display:flex;flex-wrap:wrap;gap:4px 16px;overflow-wrap:anywhere}
+.cue-lines strong{margin-inline-end:6px}
+.textcard-content{margin:10px 0}
+.textcard-caption{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.textcard-caption strong{background:#FFEB00;color:#191919;padding:1px 7px;font-size:14px}
+.textcard-copy .line{margin:4px 0}
+.asset{padding:3px 8px 3px 3px;border-color:#ccc;background:#fff;font-size:14px;text-align:left}
+.asset:hover{border-color:#191919}
+#imagePreview{padding:0;max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);border:1px solid #555;background:#fff;color:#191919}
+#imagePreview::backdrop{background:#000B}
+.preview-panel{padding:10px}
+.preview-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+#previewName{overflow-wrap:anywhere}
+#previewImage{display:block;width:min(900px,calc(100vw - 52px));max-height:calc(100dvh - 90px);object-fit:contain}
 .delivery-sections{display:inline-flex;margin-bottom:12px}.delivery-sections button+button{border-left:0}.delivery-sections button[aria-pressed=true]{background:#191919;color:#fff}
 </style><header><div><b>EditCue　剪輯師版</b></div></header>
 <main><p id="message" role="status"></p><h1 id="title"></h1>
 <div class="delivery-sections" role="group" aria-label="選擇剪輯指示"><button type="button" id="showMain" aria-pressed="true">正片</button><button type="button" id="showShorts" aria-pressed="false">短影音</button></div>
 <div class="bar"><label id="sortLabel">正片排序　<select id="sort"><option value="time">依原片時間</option><option value="cut">先剪掉</option></select></label><span class="progress" id="progress" aria-live="polite"></span></div><div id="list"></div></main>
+<dialog id="imagePreview" aria-label="圖片預覽"><div class="preview-panel">
+<div class="preview-controls"><span id="previewName"></span><form method="dialog"><button type="submit" autofocus>關閉</button></form></div>
+<img id="previewImage" alt="">
+</div></dialog>
 `;
 const editorBody=String.raw`<script>
 'use strict';
@@ -52,7 +76,17 @@ function assetMarkup(id){
  const a=assets.get(id);if(!a)return '';
  const name=escape(a.name||a.code||'圖卡');
  if(!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(a.dataUrl||''))return '<div>'+name+'</div>';
- return '<a class="asset" download="'+escape(a.fileName||a.name||'圖卡')+'" href="'+escape(a.dataUrl)+'"><img alt="" src="'+escape(a.dataUrl)+'">下載 '+name+'</a>';
+ return '<button type="button" class="asset" data-preview-asset="'+escape(id)+'" aria-label="放大預覽 '+name+'"><img alt="" src="'+escape(a.dataUrl)+'">放大預覽</button>';
+}
+function textcardContent(card){
+ const name=(card.title||'').trim();
+ const text=(card.detail||'').trim();
+ if(!name&&!text)return '';
+ const [heading,...body]=text.split(/\r\n?|\n/);
+ return '<div class="textcard-content"><div class="textcard-caption">'+
+  (name?'<strong>'+escape(name)+'</strong>':'')+(text?'<small>上畫面文字</small>':'')+'</div>'+
+  (text?'<div class="textcard-copy"><p class="line"><strong>'+escape(heading)+'</strong></p>'+
+   (body.length?'<p class="line">'+escape(body.join('\n'))+'</p>':'')+'</div>':'')+'</div>';
 }
 function rowMarkup(c,n){
  const r=c.rows,first=r[0],last=r.at(-1),done=checks.has(c.signature);let info='';
@@ -61,20 +95,26 @@ function rowMarkup(c,n){
  if(phrase){
   const before=phrase.source.slice(0,phrase.start),target=phrase.source.slice(phrase.start,phrase.end),after=phrase.source.slice(phrase.end);
   const tag=phraseCut?'del':'mark';
-  info='<p class="line">「'+escape(before)+'<'+tag+'>'+escape(target)+'</'+tag+'>'+escape(after)+'」</p>';
+  info='<p class="line'+(phraseCut?' phrase-cut':'')+'">「'+escape(before)+'<'+tag+'>'+escape(target)+'</'+tag+'>'+escape(after)+'」</p>';
   if(phraseCut)info+='<p class="line">剪後保留「'+escape(before+after)+'」</p>';
  }else if(c.kind==='cut'){
   let a=first.i-1,b=last.i+1;while(cuts.has(a))a--;while(cuts.has(b))b++;
   const previous=project.rows[a],next=project.rows[b];
-  const side=(row,edge)=>row?escape(row.text):'<small>'+edge+'</small>';
-  info='<div class="cut-context"><p>'+side(previous,'片頭')+'</p><p class="removed">（'+escape(r.map(x=>x.text).join(' '))+'）</p><p>'+side(next,'片尾')+'</p></div>';
- }else{info='<p class="line">'+escape('「'+first.text+'」'+(last.i!==first.i?' → 「'+last.text+'」':''))+'</p>'}
+  const side=(row,label)=>row?'<div class="kept"><strong>'+label+'</strong><p>'+escape(row.text)+'</p></div>':'';
+  info='<div class="cut-context">'+side(previous,'保留前文')+'<div class="removed"><strong>剪掉以下台詞</strong><p><del>'+escape(r.map(x=>x.text).join('\n'))+'</del></p></div>'+side(next,'保留後文')+'</div>';
+ }else{
+  const multiple=first.i!==last.i;
+  info='<div class="cue-lines"><span><strong>'+(multiple?'起點':'對照台詞')+'</strong>「'+escape(first.text)+'」</span>';
+  if(multiple)info+='<span><strong>終點</strong>「'+escape(last.text)+'」</span>';
+  info+='</div>';
+ }
  const label=phrase?(phraseCut?'只剪選取文字':'文字註記'):c.kind==='short'?'第 '+n+' 段':names[c.kind]||'其他需求';
  const extra=[...new Set([c.title,c.detail].filter(Boolean))].join('　');
+ const content=c.kind==='textcard'?textcardContent(c):extra?'<p class="line">'+escape(extra)+'</p>':'';
  const speech=escape(r.map(x=>x.text).join(' '));
- const context=c.kind==='cut'||phrase?'':'<details><summary>展開這段台詞</summary><p class="line">'+speech+'</p></details>';
+ const context=c.kind==='cut'||phrase?'':'<details><summary>展開對照台詞</summary><p class="line">'+speech+'</p></details>';
  const style=phraseCut?'cut':Object.hasOwn(names,c.kind)?c.kind:'other';
- return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+style+'">'+escape(label)+'</span><span class="meta">'+(phrase?'字幕位置　':'')+escape(range(c))+'</span></div>'+info+(extra?'<p class="line">'+escape(extra)+'</p>':'')+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape(label+'，字幕 '+first.seq+'，完成')+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
+ return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+style+'">'+escape(label)+'</span><span class="meta">'+(phrase?'字幕位置　':'')+escape(range(c))+'</span></div>'+info+content+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape(label+'，字幕 '+first.seq+'，完成')+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
 }
 function progress(){el('progress').textContent='✓ 已完成　'+visibleItems.filter(c=>checks.has(c.signature)).length+' / '+visibleItems.length}
 function render(){
@@ -97,7 +137,20 @@ function render(){
  el('list').innerHTML=groups.filter(([,list])=>list.length).map(([name,list])=>'<section><h2>'+name+'</h2>'+(showShorts&&project.shortTitle?'<p id="subtitle">'+escape(project.shortTitle)+'</p>':'')+list.map((c,i)=>rowMarkup(c,i+1)).join('')+'</section>').join('')||(showShorts?'<p>尚無短影音段落。</p>':'<p>這份工作檔尚未標示正片剪輯需求。</p>');
  progress();
 }
-el('list').onclick=e=>{const btn=e.target.closest('.check');if(!btn)return;const c=items[Number(btn.dataset.index)],on=!checks.has(c.signature);
+const preview=el('imagePreview');
+preview.onclick=e=>{if(e.target===preview)preview.close()};
+el('list').onclick=e=>{
+ const imageButton=e.target.closest('[data-preview-asset]');
+ if(imageButton){
+  const asset=assets.get(imageButton.dataset.previewAsset);
+  const name=asset.name||asset.code||'圖卡';
+  el('previewName').textContent=name;
+  el('previewImage').alt=name;
+  el('previewImage').src=asset.dataUrl;
+  preview.showModal();
+  return;
+ }
+ const btn=e.target.closest('.check');if(!btn)return;const c=items[Number(btn.dataset.index)],on=!checks.has(c.signature);
  if(on)checks.add(c.signature);else checks.delete(c.signature);btn.setAttribute('aria-pressed',on);btn.textContent=on?'✓':'';btn.closest('article').classList.toggle('done',on);progress();
  try{localStorage.setItem(key,JSON.stringify([...checks]))}catch{el('message').textContent='這次勾選無法儲存在瀏覽器。'}
 };
