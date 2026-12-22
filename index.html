@@ -895,7 +895,7 @@ function redoAction(){if(!redoStack.length)return;undoStack.push(historySnapshot
 function newCueId(){return 'cue'+Date.now()+Math.random().toString(36).slice(2)}
 function rowIsCut(uid){return annotations.some(a=>a.kind==='cut'&&a.rowIds.includes(uid))}
 function isPicture(kind){return kind==='card'||kind==='visual'}
-function canSpanCuts(kind){return isPicture(kind)||kind==='highlight'||kind==='short'}
+function canSpanCuts(kind){return isPicture(kind)||kind==='textcard'||kind==='highlight'||kind==='short'}
 function trimCutEdges(ids,isCut=rowIsCut){
  const first=ids.findIndex(id=>!isCut(id));
  if(first<0)return [];
