@@ -673,6 +673,7 @@ html,body,.shell{background:#fff!important}
 .textcard-overlap-item{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:#18375E}
 .textcard-overlap-item+.textcard-overlap-item{margin-top:6px}
 .textcard-overlap-item.is-continuing{font-size:12px;color:#344A68}
+.textcard-overlap-role{font-size:12px;font-weight:700;white-space:nowrap}
 .textcard-overlap-item .cue-summary-title{padding:0;color:inherit;font-size:16px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .textcard-overlap-item.is-continuing .cue-summary-title{font-size:13px}
 .textcard-overlap-item .cue-summary-range{font-size:12px;color:inherit;white-space:nowrap}
@@ -1058,19 +1059,21 @@ function visualCardFor(uid){return noteOrder().find(a=>(a.kind==='card'||a.kind=
 function isFirstCueRow(a,uid){return sourceRowAt(a)?.first?.uid===uid}
 function textcardOverlapHeader(cards,start){
  const entries=cards.map(cue=>({cue,range:sourceRowAt(cue)}));
- // 長字卡若涵蓋另一張字卡，將它放在較小的提示列。
+ // 只有完整涵蓋另一張卡的範圍，才標出主字卡和補充字卡。
+ const contains=(outer,inner)=>outer.firstIndex<=inner.firstIndex&&outer.lastIndex>=inner.lastIndex&&
+  (outer.firstIndex<inner.firstIndex||outer.lastIndex>inner.lastIndex);
  for(const item of entries){
-  const {firstIndex,lastIndex}=item.range;
-  item.continues=entries.some(({range})=>firstIndex<=range.firstIndex&&lastIndex>=range.lastIndex&&
-   (firstIndex<range.firstIndex||lastIndex>range.lastIndex));
+  item.continues=entries.some(({range})=>contains(item.range,range));
+  item.supplement=entries.some(({range})=>contains(range,item.range));
  }
  entries.sort((a,b)=>Number(b.continues)-Number(a.continues));
- return `<div class="textcard-overlap-header">${entries.map(({cue,range,continues})=>{
+ return `<div class="textcard-overlap-header">${entries.map(({cue,range,continues,supplement})=>{
   const first=range.first.seq||range.firstIndex+1,last=range.last.seq||range.lastIndex+1;
   const text=(cue.detail?.trim()||cue.title?.trim()||'').split(/\r?\n/,1)[0];
   const label=text.length>64?text.slice(0,64)+'…':text;
   const example=range.firstIndex===start?assetById(cue.referenceAssetId):null;
-  return `<div class="textcard-overlap-item${continues?' is-continuing':''}">${continues?'<span>持續顯示</span>':''}<button class="cue-summary-title" type="button" data-cue="${escapeHtml(cue.id)}" title="${escapeHtml('修改字卡'+(text?'｜'+text:''))}">${escapeHtml(label||'字卡 '+cueOrdinal(cue))}</button><span class="cue-summary-range">字幕 ${escapeHtml(first===last?first:first+'–'+last)}</span>${example?.dataUrl?`<button class="cue-mini-preview" type="button" data-preview-cue="${escapeHtml(example.id)}" title="預覽字卡範例：${escapeHtml(example.name)}"><img src="${example.dataUrl}" alt="字卡範例：${escapeHtml(example.name)}"></button>`:''}</div>`;
+  const role=supplement?'補充字卡':continues?'主字卡持續顯示':'';
+  return `<div class="textcard-overlap-item${continues?' is-continuing':''}">${role?`<span class="textcard-overlap-role">${role}</span>`:''}<button class="cue-summary-title" type="button" data-cue="${escapeHtml(cue.id)}" title="${escapeHtml('修改字卡'+(text?'｜'+text:''))}">${escapeHtml(label||'字卡 '+cueOrdinal(cue))}</button><span class="cue-summary-range">字幕 ${escapeHtml(first===last?first:first+'–'+last)}</span>${example?.dataUrl?`<button class="cue-mini-preview" type="button" data-preview-cue="${escapeHtml(example.id)}" title="預覽字卡範例：${escapeHtml(example.name)}"><img src="${example.dataUrl}" alt="字卡範例：${escapeHtml(example.name)}"></button>`:''}</div>`;
  }).join('')}</div>`;
 }
 function rowMarkup(r,i,overlaps){
