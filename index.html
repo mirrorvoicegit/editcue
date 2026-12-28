@@ -432,6 +432,17 @@ html,body,.shell{background:#fff!important}
 .assetitem .trash,.assetitem .trash:hover{background:#fff!important;color:#111!important;border:1px solid #111!important}
 .assetitem .trash:hover{background:#111!important;color:#fff!important}
 .assets #pptStatus:not(.hidden){color:#555!important;background:#fff!important}
+.body.assets-collapsed{grid-template-columns:minmax(0,1fr) 0}
+.body.assets-collapsed>.right{height:0;min-height:0;overflow:visible;border:0}
+.body.assets-collapsed .workspace{border-right:0!important}
+#assetPanel[hidden]{display:none}
+.asset-toggle{border:1px solid #111;background:#fff;color:#111;padding:0 8px;height:35px;font-size:12px;white-space:nowrap}
+.asset-toggle:hover,.asset-replace:hover{background:#111;color:#fff}
+.asset-toggle-compact{display:none}
+.assetfoot{gap:4px}
+.assetfoot .assetcode{flex:1;width:0}
+.asset-replace{border:1px solid #111;background:#fff;color:#111;padding:3px 4px;min-height:25px;font-size:11px;white-space:nowrap}
+@media(max-width:720px){.asset-toggle{height:32px;padding:0 5px}.asset-toggle-text{display:none}.asset-toggle-compact{display:inline}}
 
 /* 手機檔案選取直接使用原生 input，避免透過 JS 模擬觸發而被行動瀏覽器阻擋。 */
 .native-upload{position:relative;display:inline-flex;justify-content:center;align-items:center;cursor:pointer}
@@ -821,7 +832,7 @@ html,body,.shell{background:#fff!important}
    <div class="toolbar"><div class="toolbarleft"><span class="section-name">逐字稿</span><span class="count" id="rowCount">0 段</span><button type="button" id="fastMarkBtn" class="fast-mark-trigger" title="直接輸入字幕編號範圍，批次建立標示" aria-haspopup="dialog" aria-controls="fastMarkPanel" aria-expanded="false">＋ 快速標示</button><button type="button" id="cueIndexBtn" class="cue-index-trigger" title="依種類查找已做的標示" aria-haspopup="dialog" aria-controls="cueIndexPanel" aria-expanded="false">☷ 標示索引</button><span class="titledivider" aria-hidden="true"></span><input id="docTitle" class="titlefield" aria-label="節目名稱" value="未命名節目" title="點選修改節目名稱"><button type="button" id="newTextNoteBtn" class="add-red-note" hidden title="在目前選取的台詞後插入紅字註記">＋ 文字註記</button></div><div class="toolbarright"><button type="button" id="undoBtn" class="undo-btn" title="復原上一步標示（Ctrl+Z）" disabled>↶</button><button type="button" id="redoBtn" class="undo-btn" title="重做標示（Ctrl+Shift+Z）" disabled>↷</button><div class="search-wrap" id="searchWrap"><input class="search" id="searchInput" placeholder="搜尋台詞或字幕編號" aria-label="搜尋台詞或輸入字幕編號跳轉" autocomplete="off" enterkeyhint="go" aria-controls="searchPanel"><div class="search-panel" id="searchPanel" role="region" aria-label="搜尋與取代">
  <div class="search-panel-head"><span id="searchCount" aria-live="polite">輸入關鍵字搜尋</span><div class="search-panel-nav"><button type="button" id="searchPrev" title="上一處" aria-label="上一處">↑</button><button type="button" id="searchNext" title="下一處" aria-label="下一處">↓</button><button type="button" id="replaceToggle" title="開啟取代功能">取代</button></div></div>
  <div class="search-replace" id="searchReplace"><label for="replaceInput">取代為</label><input id="replaceInput" type="text" placeholder="輸入正確文字" autocomplete="off"><div class="search-replace-actions"><button type="button" id="replaceOne">取代這一筆</button><button type="button" id="replaceAll">全部取代</button></div><span class="search-replace-hint">僅修改台詞，不更動字幕編號與時間碼 · 可復原</span></div>
- </div></div><button class="iconbtn" title="取消選取" id="clearBtn">×</button></div></div>
+ </div></div><button class="iconbtn" title="取消選取" id="clearBtn">×</button><button type="button" class="asset-toggle" id="assetToggle" aria-controls="assetPanel" aria-expanded="true" aria-label="隱藏素材" title="隱藏素材"><span class="asset-toggle-text">隱藏素材</span><span class="asset-toggle-compact" aria-hidden="true">素材</span></button></div></div>
    <div class="tools" id="toolBar" role="toolbar" aria-label="選取文字後的標示工具">
     <button class="tool cue-manage-trigger" id="manageCuesBtn" type="button" aria-expanded="false" aria-controls="cueManagePanel" title="查看、修改或取消這一段的標示" hidden>☷ <span>管理／取消標示</span></button>
      <button class="tool" data-kind="cut" title="未標示時剪掉；已標示時可取消" aria-label="剪掉">✕ <span>剪掉</span></button>
@@ -872,6 +883,7 @@ html,body,.shell{background:#fff!important}
 <input class="visually-hidden" type="file" id="fileInput" accept=".docx,.srt,.vtt,.txt,.json,.pptx,.pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,image/*" multiple>
 <input class="visually-hidden" type="file" id="imageInput" accept=".pptx,.pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,image/*,application/pdf" multiple>
 <input class="visually-hidden" type="file" id="referenceImageInput" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,image/*" multiple>
+<input class="visually-hidden" type="file" id="replaceAssetInput" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,image/*" tabindex="-1">
 <script src="editor-view.js"></script>
 <script>
 'use strict';
@@ -1274,7 +1286,7 @@ function renderAssets(){
  const used=annotations.some(n=>n.assetId===a.id||n.referenceAssetId===a.id);
  return `<div class="assetitem${used?' asset-used':''}" data-asset="${escapeHtml(a.id)}">
   <button class="thumb" type="button" draggable="true" data-asset-drag="${escapeHtml(a.id)}" data-preview="${escapeHtml(a.id)}" title="點擊預覽，拖曳插入逐字稿"><img src="${a.dataUrl}" alt="${escapeHtml(a.name)}"><span class="used-label">${used?'已使用':''}</span>${a.needsReview?'<span class="asset-alert" title="此頁轉成圖片後與另一頁完全相同，請核對原始 PPT">!</span>':''}</button>
-  <div class="assetfoot"><input class="assetcode" data-code="${escapeHtml(a.id)}" value="${escapeHtml(a.code)}" aria-label="圖卡編號"><button class="asset-insert" data-insert="${escapeHtml(a.id)}" title="插入目前選取的段落">＋</button></div>
+  <div class="assetfoot"><input class="assetcode" data-code="${escapeHtml(a.id)}" value="${escapeHtml(a.code)}" aria-label="圖卡編號"><button type="button" class="asset-replace" data-replace-asset="${escapeHtml(a.id)}" title="抽換這張圖片，沿用已標示的段落" aria-label="抽換圖片 ${escapeHtml(a.code)}">抽換</button><button class="asset-insert" data-insert="${escapeHtml(a.id)}" title="插入目前選取的段落">＋</button></div>
   <div class="file-source" title="${escapeHtml(a.name)}">${escapeHtml(a.pptSource?'投影片 '+a.slideNumber:a.pdfSource?'PDF 第 '+a.pageNumber+' 頁':'圖片')} · ${escapeHtml(a.name)}</div>
   <button class="trash" data-remove="${escapeHtml(a.id)}" title="移除素材" aria-label="移除素材">×</button>
  </div>`;
@@ -1730,6 +1742,24 @@ async function readImage(file){
   canvas.getContext('2d').drawImage(dims.element,0,0);src=canvas.toDataURL('image/png');
  }
  return {src,width:dims.width,height:dims.height};
+}
+async function replaceAssetImage(asset,file){
+ try{
+  const {src,width,height}=await readImage(file);
+  // 轉檔期間若已移除素材或載入新工作檔，避免覆寫後來的資料。
+  if(assetById(asset.id)!==asset)return;
+  const list=$('assetList'),scroll=list.scrollTop;
+  const restoreFocus=document.activeElement?.dataset.replaceAsset===asset.id;
+  const draft=preserveInspectorInputs();
+  const next={...asset,name:file.name.replace(/\.[^.]+$/,''),fileName:file.name,dataUrl:src,width,height,needsReview:false};
+  assets=assets.map(a=>a===asset?next:a);
+  refreshAll();
+  restoreInspectorInputs(draft);
+  list.scrollTop=scroll;
+  if(restoreFocus)[...list.querySelectorAll('[data-replace-asset]')].find(el=>el.dataset.replaceAsset===asset.id)?.focus({preventScroll:true});
+  markDirty();
+  toast('已抽換 '+asset.code+' 的圖片，原標示仍保留');
+ }catch(err){toast('圖片抽換失敗：'+err.message)}
 }
 async function addAssets(fileList){
  const files=Array.from(fileList||[]),newItems=[],errors=[];
@@ -2829,7 +2859,35 @@ $('clearBtn').onclick=()=>{setSelection([]);anchor=-1};
 $('newTextNoteBtn').onclick=insertRedNote;$('undoBtn').onclick=undoAction;$('redoBtn').onclick=redoAction;
 $('selectAllBtn').onclick=()=>setSelection(rows.map((_,i)=>i));
 $('notesList').addEventListener('click',e=>{const b=e.target.closest('[data-cue]');if(b)editCue(b.dataset.cue)});
-$('assetList').addEventListener('click',e=>{const preview=e.target.closest('[data-preview]');if(preview){openAssetPreview(preview.dataset.preview);return}const insert=e.target.closest('[data-insert]');if(insert){insertGraphic(insert.dataset.insert);return}const remove=e.target.closest('[data-remove]');if(remove)removeAsset(remove.dataset.remove)});
+let assetToReplace=null;
+$('assetToggle').addEventListener('click',()=>{
+ const button=$('assetToggle'),panel=$('assetPanel'),visible=panel.hidden;
+ panel.hidden=!visible;
+ panel.closest('.body').classList.toggle('assets-collapsed',!visible);
+ const label=visible?'隱藏素材':'顯示素材';
+ button.querySelector('.asset-toggle-text').textContent=label;
+ button.setAttribute('aria-label',label);
+ button.setAttribute('aria-expanded',String(visible));
+ button.title=label;
+ positionSelectionTools();
+});
+$('assetList').addEventListener('click',e=>{
+ const replace=e.target.closest('[data-replace-asset]');
+ if(replace){
+  assetToReplace=assetById(replace.dataset.replaceAsset);
+  if(assetToReplace)$('replaceAssetInput').click();
+  return;
+ }
+ const preview=e.target.closest('[data-preview]');if(preview){openAssetPreview(preview.dataset.preview);return}
+ const insert=e.target.closest('[data-insert]');if(insert){insertGraphic(insert.dataset.insert);return}
+ const remove=e.target.closest('[data-remove]');if(remove)removeAsset(remove.dataset.remove)
+});
+$('replaceAssetInput').addEventListener('change',e=>{
+ const asset=assetToReplace,file=e.target.files?.[0];
+ assetToReplace=null;
+ e.target.value='';
+ if(asset&&file)void replaceAssetImage(asset,file);
+});
 $('assetList').addEventListener('change',e=>{if(e.target.matches('[data-code]'))changeImageCode(e.target.dataset.code,e.target.value,e.target);else if(e.target.matches('[data-name]')){const a=assetById(e.target.dataset.name);if(a){a.name=e.target.value.trim()||a.fileName;renderCueList();markDirty()}}});
 $('assetList').addEventListener('dragstart',e=>{const el=e.target.closest('[data-asset-drag]');if(!el)return;activeAssetDrag=true;e.dataTransfer.setData('application/x-editcue-image',el.dataset.assetDrag);e.dataTransfer.effectAllowed='copy'});
 $('assetList').addEventListener('dragend',()=>{activeAssetDrag=false;clearDropTargets()});
