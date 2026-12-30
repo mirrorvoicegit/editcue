@@ -349,9 +349,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 html,body,.shell{background:#fff!important}
 .shell{display:grid;grid-template-columns:76px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100dvh;min-height:580px;overflow:hidden}
 .edit-rail{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;background:#fff;border-right:2px solid #111;height:100%;min-height:0;position:relative;z-index:11}
-.railmark{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:23px 0 18px;border-bottom:3px solid #111;color:#111;font:900 20px/1 'Helvetica Neue',Arial,sans-serif;letter-spacing:-1px}
+.railmark{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:23px 0 18px;background:#fff;border:0;border-bottom:3px solid #111;color:#111;font:900 20px/1 'Helvetica Neue',Arial,sans-serif;letter-spacing:-1px}
+.railmark:hover{background:#eee}
+.railmark:focus-visible{outline:2px solid #111;outline-offset:-3px}
 .railmark span{font:700 8px/1.3 'Helvetica Neue',Arial,sans-serif;letter-spacing:1.3px}
 .railactions{display:flex;flex-direction:column;align-items:stretch}
+.rail-editor{display:grid;border-bottom:1px solid #111}
+.rail-editor .railbtn{border-bottom:0}
+.rail-editor-download{padding:4px 1px 6px;border:0;background:#fff;color:#111;font-size:10px;line-height:1.4;white-space:nowrap}
+.rail-editor-download:hover{text-decoration:underline}
 .railbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:#fff;border:0;border-bottom:1px solid #111;color:#111;padding:13px 2px;font-size:11px;font-weight:750;line-height:1.15;min-height:68px;border-radius:0;transition:background .14s ease,color .14s ease}
 .railbtn:hover{background:#111;color:#fff}
 .railbtn.railmain{background:#111;color:#fff}
@@ -818,10 +824,12 @@ html,body,.shell{background:#fff!important}
 <svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true"><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v3h16v-3"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1"/><path d="m4 17 6-6 4 4 3-3 4 4"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zm0 0v7h7M8 15h8M8 18h6"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 1.9 7.1L21 11l-7.1 1.9L12 20l-1.9-7.1L3 11l7.1-1.9z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M16 7V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/></symbol></svg>
 <div class="shell" id="shell">
 <nav class="edit-rail" aria-label="工作檔操作">
-  <div class="railmark" title="EditCue｜逐字稿工作台" aria-label="EditCue">EC<span>EDITCUE</span></div>
+  <button type="button" class="railmark" id="editorHome" title="回首頁" aria-label="回首頁">EC<span>EDITCUE</span></button>
   <div class="railactions">
    <button class="railbtn" id="saveBtn" title="儲存工作檔（JSON）" aria-label="儲存工作檔"><span class="railicon" aria-hidden="true">▤</span><span>儲存</span></button>
-   <button class="railbtn railmain" id="exportWordBtn" title="匯出 Word 與圖片素材 ZIP" aria-label="匯出 ZIP"><span class="railicon" aria-hidden="true">↓</span><span>匯出</span></button><button type="button" class="railbtn" id="openEditorView" title="預覽本集剪輯師版"><span class="railicon" aria-hidden="true">▤</span><span>剪輯師版</span></button><button class="railbtn railreview" id="reviewBtn" type="button" aria-pressed="false" title="開啟初剪核對頁"><span class="railicon" aria-hidden="true">☑</span><span id="reviewBtnLabel">核對</span></button>
+   <button class="railbtn railmain" id="exportWordBtn" title="匯出 Word 與圖片素材 ZIP" aria-label="匯出 ZIP"><span class="railicon" aria-hidden="true">↓</span><span>匯出</span></button>
+   <div class="rail-editor"><button type="button" class="railbtn" id="openEditorView" title="預覽本集剪輯師版"><span class="railicon" aria-hidden="true">▤</span><span>剪輯師版</span></button><button type="button" class="rail-editor-download" id="downloadEditorView" aria-label="下載剪輯師版網頁" title="單獨下載剪輯師版網頁">下載網頁</button></div>
+   <button class="railbtn railreview" id="reviewBtn" type="button" aria-pressed="false" title="開啟初剪核對頁"><span class="railicon" aria-hidden="true">☑</span><span id="reviewBtnLabel">核對</span></button>
   </div>
   <a class="railbtn railhelp" id="guideBtn" href="guide.pdf" target="_blank" rel="noopener noreferrer" title="在新分頁開啟 EditCue 使用指南" aria-label="開啟使用指南"><span class="railicon" aria-hidden="true">?</span><span>使用指南</span></a>
   <button class="railbtn railreset" id="resetBtn" title="清空逐字稿、圖片與全部標示" aria-label="清除全部"><span class="railicon" aria-hidden="true">×</span><span>清空</span></button>
@@ -1603,6 +1611,10 @@ function setReviewMode(open,remember=true){
  if(remember){rememberReviewState();if(rows.length)markDirty()}
 }
 $('reviewBtn').addEventListener('click',()=>setReviewMode(!reviewMode));
+$('editorHome').addEventListener('click',()=>{
+ if(reviewMode)setReviewMode(false);
+ $('transcript').scrollTop=0;
+});
 function setReviewSection(shorts){
  if(reviewShorts===shorts)return;
  reviewShorts=shorts;
@@ -2979,11 +2991,22 @@ $('addAssetBtn').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')
 $('referenceImageInput').onchange=async e=>{const fs=Array.from(e.target.files||[]);e.target.value='';if(fs.length)await attachReferenceFiles(fs)};
 $('saveBtn').onclick=saveProject;
 $('exportWordBtn').onclick=exportPackage;
+function editorViewBlob(){
+ if(!rows.length){toast('請先匯入逐字稿');return null}
+ if(typeof buildEditorPage!=='function'){toast('剪輯師版尚未載入，請重新整理頁面');return null}
+ return new Blob([buildEditorPage(serializable())],{type:'text/html;charset=utf-8'});
+}
 $('openEditorView').onclick=()=>{
- if(!rows.length){toast('請先匯入逐字稿');return}
- if(typeof buildEditorPage!=='function'){toast('剪輯師版尚未載入，請重新整理頁面');return}
- const url=URL.createObjectURL(new Blob([buildEditorPage(serializable())],{type:'text/html;charset=utf-8'}));
+ const blob=editorViewBlob();
+ if(!blob)return;
+ const url=URL.createObjectURL(blob);
  window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000);
+};
+$('downloadEditorView').onclick=()=>{
+ const blob=editorViewBlob();
+ if(!blob)return;
+ download(cleanFileName($('docTitle').value)+'_剪輯師版.html',blob);
+ toast('已下載剪輯師版網頁');
 };
 $('resetBtn').onclick=resetWorkspace;
 document.addEventListener('keydown',e=>{if(reviewMode){if(e.key==='Escape'&&previewOpen){e.preventDefault();closeAssetPreview();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveProject()}return;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){e.preventDefault();$('searchInput').focus();$('searchInput').select();searchOpen=true;refreshSearchPanel();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='h'){e.preventDefault();$('searchInput').focus();searchOpen=true;replaceExpanded=true;refreshSearchPanel();$('replaceInput').focus();return}if(e.key==='Escape'){if(previewOpen){closeAssetPreview();return}setSelection([]);editId=null;window._showInspector=false;renderInspector();return}if(isEditingTarget(e))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(e.shiftKey)redoAction();else undoAction();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redoAction();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveProject();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();$('fileInput').click();return}if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&/^[1-4]$/.test(e.key)){const k=['cut','highlight','captions','red-note'][+e.key-1];if(k){editId=null;if(k==='red-note'){insertRedNote();return}setKind(k);if(selected.size&&['cut','highlight','short'].includes(k))quickCue(k)}}});

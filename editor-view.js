@@ -36,8 +36,8 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 #previewName{overflow-wrap:anywhere}
 #previewImage{display:block;width:min(900px,calc(100vw - 52px));max-height:calc(100dvh - 90px);object-fit:contain}
 .delivery-sections{display:inline-flex;margin-bottom:12px}.delivery-sections button+button{border-left:0}.delivery-sections button[aria-pressed=true]{background:#191919;color:#fff}
-#mainFilterLabel:focus-within{outline:none}
-#mainFilter:focus-visible{outline:1px solid #222;outline-offset:1px}
+#mainFilterLabel:focus-within,#podcastSortLabel:focus-within{outline:none}
+#mainFilter:focus-visible,#podcastSort:focus-visible{outline:1px solid #222;outline-offset:1px}
 </style><header><div><b>EditCue　剪輯師版</b></div></header>
 <main><p id="message" role="status"></p><h1 id="title"></h1>
 <div class="delivery-sections" role="group" aria-label="選擇剪輯指示"><button type="button" id="showMain" aria-pressed="true">正片</button><button type="button" id="showShorts" aria-pressed="false">短影音</button><button type="button" id="showPodcast" aria-pressed="false">Podcast</button></div>
