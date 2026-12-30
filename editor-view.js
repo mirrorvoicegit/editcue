@@ -31,21 +31,11 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 #previewName{overflow-wrap:anywhere}
 #previewImage{display:block;width:min(900px,calc(100vw - 52px));max-height:calc(100dvh - 90px);object-fit:contain}
 .delivery-sections{display:inline-flex;margin-bottom:12px}.delivery-sections button+button{border-left:0}.delivery-sections button[aria-pressed=true]{background:#191919;color:#fff}
-.main-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
-.main-tools[hidden]{display:none}
-.main-filters{display:flex;flex-wrap:wrap;gap:4px}
-.main-filters button{font-size:14px;padding:4px 9px}
-.main-filters button[aria-pressed=true]{background:#191919;color:#fff;border-color:#191919}
 </style><header><div><b>EditCue　剪輯師版</b></div></header>
 <main><p id="message" role="status"></p><h1 id="title"></h1>
 <div class="delivery-sections" role="group" aria-label="選擇剪輯指示"><button type="button" id="showMain" aria-pressed="true">正片</button><button type="button" id="showShorts" aria-pressed="false">短影音</button><button type="button" id="showPodcast" aria-pressed="false">Podcast</button></div>
 <div class="bar">
- <div class="main-tools" id="mainTools">
-  <label>正片排序　<select id="sort"><option value="time">依原片時間</option><option value="cut">先剪掉</option></select></label>
-  <div class="main-filters" id="mainFilters" role="group" aria-label="篩選正片標示">
-   <button type="button" data-filter="all" aria-pressed="true">全部</button><button type="button" data-filter="cut" aria-pressed="false">剪掉</button><button type="button" data-filter="card" aria-pressed="false">圖卡</button><button type="button" data-filter="textcard" aria-pressed="false">字卡</button>
-  </div>
- </div>
+ <label id="mainFilterLabel">篩選　<select id="mainFilter" aria-label="篩選正片標示"><option value="all">全部</option><option value="cut">剪掉</option><option value="card">圖卡</option><option value="textcard">字卡</option></select></label>
  <label id="podcastSortLabel" hidden>剪除排序　<select id="podcastSort"><option value="backward" selected>倒序（由後往前）</option><option value="forward">正序（由前往後）</option></select></label>
  <span class="progress" id="progress" aria-live="polite"></span>
 </div><div id="list"></div></main>
@@ -61,7 +51,7 @@ const names={cut:'剪掉',card:'插入圖卡',visual:'插入圖卡',textcard:'�
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clock=v=>String(v||'').replace(/^00:/,'').replace(',','.');
 let project,items=[],cuts=new Set(),assets=new Map(),checks=new Set(),key='';
-let section='main',mainFilter='all',visibleItems=[];
+let section='main',visibleItems=[];
 const sectionButtons={main:'showMain',shorts:'showShorts',podcast:'showPodcast'};
 const isShortSpecial=cue=>cue.kind==='captions'&&cue.editScope==='short';
 const isCut=cue=>cue.kind==='cut'||(typeof cue.phrase?.source==='string'&&cue.action==='cut');
@@ -137,16 +127,15 @@ function rowMarkup(c,n){
  return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+style+'">'+escape(label)+'</span><span class="meta">'+(phrase?'字幕位置　':'')+escape(range(c))+'</span></div>'+info+content+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape(label+'，字幕 '+first.seq+'，完成')+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
 }
 function progress(){el('progress').textContent='✓ 已完成　'+visibleItems.filter(c=>checks.has(checkKey(c))).length+' / '+visibleItems.length}
-function matchesMainFilter(cue){
- if(mainFilter==='cut')return isCut(cue);
- if(mainFilter==='card')return cue.kind==='card'||cue.kind==='visual';
- return mainFilter==='all'||cue.kind===mainFilter;
+function matchesMainFilter(cue,filter){
+ if(filter==='cut')return isCut(cue);
+ if(filter==='card')return cue.kind==='card'||cue.kind==='visual';
+ return filter==='all'||cue.kind===filter;
 }
 function render(){
  for(const [view,id] of Object.entries(sectionButtons))el(id).setAttribute('aria-pressed',String(section===view));
- el('mainTools').hidden=section!=='main';
+ el('mainFilterLabel').hidden=section!=='main';
  el('podcastSortLabel').hidden=section!=='podcast';
- for(const button of el('mainFilters').querySelectorAll('[data-filter]'))button.setAttribute('aria-pressed',String(button.dataset.filter===mainFilter));
  let groups,empty;
  if(section==='shorts'){
   const list=items.filter(c=>c.kind==='short').sort((a,b)=>(a.shortOrder??Infinity)-(b.shortOrder??Infinity));
@@ -158,12 +147,10 @@ function render(){
   groups=[['剪除清單',list]];
   empty='這份工作檔尚未標示要剪掉的段落。';
  }else{
-  const main=items.filter(c=>!['highlight','short'].includes(c.kind)&&!isShortSpecial(c)&&matchesMainFilter(c));
-  if(el('sort').value==='cut'){
-   main.sort((a,b)=>Number(isCut(b))-Number(isCut(a))||bySource(a,b));
-  }
-  groups=mainFilter==='all'?[['片頭預告',items.filter(c=>c.kind==='highlight')],['正片',main]]:[['正片',main]];
-  empty=mainFilter==='all'?'這份工作檔尚未標示正片剪輯需求。':'沒有符合這個篩選的標示。';
+  const filter=el('mainFilter').value;
+  const main=items.filter(c=>!['highlight','short'].includes(c.kind)&&!isShortSpecial(c)&&matchesMainFilter(c,filter));
+  groups=filter==='all'?[['片頭預告',items.filter(c=>c.kind==='highlight')],['正片',main]]:[['正片',main]];
+  empty=filter==='all'?'這份工作檔尚未標示正片剪輯需求。':'沒有符合這個篩選的標示。';
  }
  visibleItems=groups.flatMap(([,list])=>list);
  el('list').innerHTML=groups.filter(([,list])=>list.length).map(([name,list])=>'<section><h2>'+name+'</h2>'+(name==='短影音'&&project.shortTitle?'<p id="subtitle">'+escape(project.shortTitle)+'</p>':'')+list.map((c,i)=>rowMarkup(c,i+1)).join('')+'</section>').join('')||'<p>'+empty+'</p>';
@@ -186,12 +173,8 @@ el('list').onclick=e=>{
  if(on)checks.add(id);else checks.delete(id);btn.setAttribute('aria-pressed',on);btn.textContent=on?'✓':'';btn.closest('article').classList.toggle('done',on);progress();
  try{localStorage.setItem(key,JSON.stringify([...checks]))}catch{el('message').textContent='這次勾選無法儲存在瀏覽器。'}
 };
-el('sort').onchange=render;
+el('mainFilter').onchange=render;
 el('podcastSort').onchange=render;
-el('mainFilters').onclick=e=>{
- const button=e.target.closest('[data-filter]');
- if(button){mainFilter=button.dataset.filter;render()}
-};
 for(const [view,id] of Object.entries(sectionButtons))el(id).onclick=()=>{section=view;render()};
 show(JSON.parse(document.getElementById('episode').textContent)).catch(e=>el('message').textContent=e.message);
 </script></html>`;
