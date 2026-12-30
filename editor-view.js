@@ -22,6 +22,11 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 .textcard-caption{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .textcard-caption strong{background:#FFEB00;color:#191919;padding:1px 7px;font-size:14px}
 .textcard-copy .line{margin:4px 0}
+.short-detail{margin:9px 0;padding:7px 10px;border-left:3px solid #bd4962;background:#fff0f3}
+.short-detail.is-preview{border-left-color:#97710b;background:#fff6d7}
+.short-detail strong{font-size:13px;color:#4a2532}
+.short-detail.is-preview strong{color:#614808}
+.short-detail .line{margin:2px 0 0;font-weight:650}
 .asset{padding:3px 8px 3px 3px;border-color:#ccc;background:#fff;font-size:14px;text-align:left}
 .asset:hover{border-color:#191919}
 #imagePreview{padding:0;max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);border:1px solid #555;background:#fff;color:#191919}
@@ -102,6 +107,24 @@ function textcardContent(card){
   (text?'<div class="textcard-copy"><p class="line"><strong>'+escape(heading)+'</strong></p>'+
    (body.length?'<p class="line">'+escape(body.join('\n'))+'</p>':'')+'</div>':'')+'</div>';
 }
+function shortDetails(cue){
+ const text=[...new Set([cue.title,cue.detail].filter(Boolean))].join('\n');
+ if(!text)return '';
+ const blocks=[{label:'',lines:[]}];
+ for(const line of text.split(/\r\n?|\n/)){
+  const heading=line.match(/^\s*(?:[0-9０-９]+[.．、)）]\s*)?(短影音標題|預覽標題句子)\s*[:：]\s*(.*)$/);
+  if(heading)blocks.push({label:heading[1],lines:[heading[2]]});
+  else if(blocks.at(-1).label&&/^\s*[0-9０-９]+[.．、)）]\s*[^:：]+[:：]/.test(line))blocks.push({label:'',lines:[line]});
+  else blocks.at(-1).lines.push(line);
+ }
+ return blocks.map(({label,lines})=>{
+  const value=lines.join('\n').trim();
+  const body=value?'<p class="line">'+escape(value)+'</p>':'';
+  if(!label||!value)return label?'<p class="line">'+escape(label)+'</p>':body;
+  const style=label==='預覽標題句子'?' is-preview':'';
+  return '<div class="short-detail'+style+'"><strong>'+escape(label)+'</strong>'+body+'</div>';
+ }).join('');
+}
 function rowMarkup(c,n){
  const r=c.rows,first=r[0],last=r.at(-1),done=checks.has(checkKey(c));let info='';
  const phrase=typeof c.phrase?.source==='string'?c.phrase:null;
@@ -124,7 +147,7 @@ function rowMarkup(c,n){
  }
  const label=phrase?(phraseCut?'只剪選取文字':'文字註記'):c.kind==='short'?'第 '+n+' 段':names[c.kind]||'其他需求';
  const extra=[...new Set([c.title,c.detail].filter(Boolean))].join('　');
- const content=c.kind==='textcard'?textcardContent(c):extra?'<p class="line">'+escape(extra)+'</p>':'';
+ const content=c.kind==='short'?shortDetails(c):c.kind==='textcard'?textcardContent(c):extra?'<p class="line">'+escape(extra)+'</p>':'';
  const speech=escape(r.map(x=>x.text).join(' '));
  const context=c.kind==='cut'||phrase?'':'<details><summary>展開對照台詞</summary><p class="line">'+speech+'</p></details>';
  const style=phraseCut?'cut':Object.hasOwn(names,c.kind)?c.kind:'other';
