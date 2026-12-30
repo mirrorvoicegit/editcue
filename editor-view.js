@@ -31,6 +31,8 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 #previewName{overflow-wrap:anywhere}
 #previewImage{display:block;width:min(900px,calc(100vw - 52px));max-height:calc(100dvh - 90px);object-fit:contain}
 .delivery-sections{display:inline-flex;margin-bottom:12px}.delivery-sections button+button{border-left:0}.delivery-sections button[aria-pressed=true]{background:#191919;color:#fff}
+#mainFilterLabel:focus-within{outline:none}
+#mainFilter:focus-visible{outline:1px solid #222;outline-offset:1px}
 </style><header><div><b>EditCue　剪輯師版</b></div></header>
 <main><p id="message" role="status"></p><h1 id="title"></h1>
 <div class="delivery-sections" role="group" aria-label="選擇剪輯指示"><button type="button" id="showMain" aria-pressed="true">正片</button><button type="button" id="showShorts" aria-pressed="false">短影音</button><button type="button" id="showPodcast" aria-pressed="false">Podcast</button></div>
@@ -50,6 +52,7 @@ const el=id=>document.getElementById(id);
 const names={cut:'剪掉',card:'插入圖卡',visual:'插入圖卡',textcard:'插入字卡',short:'短影音',highlight:'片頭預告',move:'移動段落',captions:'特殊需求',other:'其他備註'};
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clock=v=>String(v||'').replace(/^00:/,'').replace(',','.');
+const podcastClock=v=>String(v||'').replace(/[.,]\d+$/,'').replace(/^00:(?=\d{2}:\d{2}$)/,'');
 let project,items=[],cuts=new Set(),assets=new Map(),checks=new Set(),key='';
 let section='main',visibleItems=[];
 const sectionButtons={main:'showMain',shorts:'showShorts',podcast:'showPodcast'};
@@ -59,6 +62,7 @@ const bySource=(a,b)=>a.rows[0].i-b.rows[0].i;
 const checkKey=cue=>section==='podcast'?'podcast:'+cue.signature:cue.signature;
 function range(item){
  const rows=item.rows,a=rows[0],b=rows.at(-1);
+ if(section==='podcast')return [podcastClock(a.start),podcastClock(b.end)].filter(Boolean).join('–');
  return [clock(a.start)+(b.end?'–'+clock(b.end):''),'字幕 '+a.seq+(a.seq===b.seq?'':'–'+b.seq)].filter(Boolean).join('　');
 }
 function signature(item){
@@ -124,7 +128,10 @@ function rowMarkup(c,n){
  const speech=escape(r.map(x=>x.text).join(' '));
  const context=c.kind==='cut'||phrase?'':'<details><summary>展開對照台詞</summary><p class="line">'+speech+'</p></details>';
  const style=phraseCut?'cut':Object.hasOwn(names,c.kind)?c.kind:'other';
- return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+style+'">'+escape(label)+'</span><span class="meta">'+(phrase?'字幕位置　':'')+escape(range(c))+'</span></div>'+info+content+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape(label+'，字幕 '+first.seq+'，完成')+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
+ const podcast=section==='podcast',metadata=range(c);
+ const position=podcast?(metadata||first.text?.slice(0,30)):'字幕 '+first.seq;
+ const meta=metadata?'<span class="meta">'+(phrase&&!podcast?'字幕位置　':'')+escape(metadata)+'</span>':'';
+ return '<article class="item'+(done?' done':'')+'"><div class="info"><div class="pair"><span class="tag '+style+'">'+escape(label)+'</span>'+meta+'</div>'+info+content+assetMarkup(c.assetId)+assetMarkup(c.referenceAssetId)+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape([label,position,'完成'].filter(Boolean).join('，'))+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
 }
 function progress(){el('progress').textContent='✓ 已完成　'+visibleItems.filter(c=>checks.has(checkKey(c))).length+' / '+visibleItems.length}
 function matchesMainFilter(cue,filter){
