@@ -1,8 +1,8 @@
 'use strict';
 // 製作頁預覽及離線交件使用同一份剪輯師版面。
-function buildEditorPage(data){
+function buildEditorPage(data,graphicNames=new Map()){
  const ids=new Set(data.annotations.flatMap(a=>[a.assetId,a.referenceAssetId]).filter(Boolean));
- const episode={title:data.title,sourceName:data.sourceName,shortTitle:data.shortTitle,annotations:data.annotations,redNotes:data.redNotes,rows:data.rows.map(({uid,seq,start,end,text})=>({uid,seq,start,end,text})),assets:(data.assets||[]).filter(a=>ids.has(a.id)).map(({id,name,fileName,dataUrl})=>({id,name,fileName,dataUrl}))};
+ const episode={title:data.title,sourceName:data.sourceName,shortTitle:data.shortTitle,annotations:data.annotations,redNotes:data.redNotes,rows:data.rows.map(({uid,seq,start,end,text})=>({uid,seq,start,end,text})),assets:(data.assets||[]).filter(a=>ids.has(a.id)).map(({id,name,fileName,dataUrl})=>({id,name,fileName,dataUrl,deliveryName:graphicNames.get(id)}))};
  const payload=JSON.stringify(episode).replace(/</g,'\\u003c');
  return editorHead+'<script type="application/json" id="episode">'+payload+'</script>'+editorBody;
 }
@@ -17,9 +17,9 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 .cut-context .removed strong{color:#8E3030}
 .cut-context del,.phrase-cut del{color:#8E3030;text-decoration-thickness:2px}
 .item.podcast-item{padding:10px 0}
-.podcast-context{display:grid;gap:3px;margin-top:6px}
+.podcast-context{display:grid;gap:3px;margin-top:6px;color:#595959}
 .podcast-context p{display:grid;grid-template-columns:3.5rem minmax(0,1fr);gap:8px;margin:0;overflow-wrap:anywhere}
-.podcast-context strong{font-size:13px;color:#444}
+.podcast-context strong{font-size:13px;color:#595959}
 .podcast-context .podcast-removed,.podcast-context .podcast-removed strong{color:#8e3030}
 .cue-lines{margin:7px 0;display:flex;flex-wrap:wrap;gap:4px 16px;overflow-wrap:anywhere}
 .cue-lines strong{margin-inline-end:6px}
@@ -34,6 +34,7 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 .short-detail .line{margin:2px 0 0;font-weight:650}
 .asset{padding:3px 8px 3px 3px;border-color:#ccc;background:#fff;font-size:14px;text-align:left}
 .asset:hover{border-color:#191919}
+.asset-file{color:#222;font-size:14px;font-weight:750;white-space:nowrap}
 #imagePreview{padding:0;max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);border:1px solid #555;background:#fff;color:#191919}
 #imagePreview::backdrop{background:#000B}
 .preview-panel{padding:10px}
@@ -156,9 +157,9 @@ function podcastContext(first,last,phrase){
  const after=suffix||podcastNeighbor(last.i+1,1)||'片尾（無後文）';
  const removed=phrase?phrase.source.slice(phrase.start,phrase.end):
   first.i===last.i?first.text:[first.text,last.text].filter(Boolean).join(' … ');
- return '<div class="podcast-context"><p><strong>剪前保留</strong><span>'+escape(before)+'</span></p>'+
+ return '<div class="podcast-context"><p><strong>前一句</strong><span>'+escape(before)+'</span></p>'+
   '<p class="podcast-removed"><strong>剪掉</strong><span>'+escape(removed)+'</span></p>'+
-  '<p><strong>剪後接到</strong><span>'+escape(after)+'</span></p></div>';
+  '<p><strong>後一句</strong><span>'+escape(after)+'</span></p></div>';
 }
 function rowMarkup(c,n){
  const r=c.rows,first=r[0],last=r.at(-1),done=checks.has(checkKey(c)),podcast=section==='podcast';let info='';
@@ -192,7 +193,9 @@ function rowMarkup(c,n){
  const position=podcast?metadata:'字幕 '+first.seq;
  const meta=metadata?'<span class="meta">'+(phrase&&!podcast?'字幕位置　':'')+escape(metadata)+'</span>':'';
  const tag=podcast&&!phraseCut&&metadata?'':'<span class="tag '+style+'">'+escape(label)+'</span>';
- return '<article class="item'+(podcast?' podcast-item':'')+(done?' done':'')+'"><div class="info"><div class="pair">'+tag+meta+'</div>'+info+content+images+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape([label,position,'完成'].filter(Boolean).join('，'))+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
+ const deliveryName=(c.kind==='card'||c.kind==='visual')&&assets.get(c.assetId)?.deliveryName;
+ const assetFile=deliveryName?'<strong class="asset-file">'+escape(deliveryName)+'</strong>':'';
+ return '<article class="item'+(podcast?' podcast-item':'')+(done?' done':'')+'"><div class="info"><div class="pair">'+tag+assetFile+meta+'</div>'+info+content+images+context+'</div><button class="check" data-index="'+c.index+'" aria-label="'+escape([label,position,'完成'].filter(Boolean).join('，'))+'" aria-pressed="'+done+'">'+(done?'✓':'')+'</button></article>';
 }
 function progress(){el('progress').textContent='✓ 已完成　'+visibleItems.filter(c=>checks.has(checkKey(c))).length+' / '+visibleItems.length}
 function matchesMainFilter(cue,filter){

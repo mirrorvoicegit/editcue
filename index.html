@@ -2285,8 +2285,10 @@ async function exportDocx(){try{const blob=await makeDocxBlob();if(blob){downloa
 function orderedUsedAssets(){const used=new Set();return noteOrder().filter(a=>a.assetId&&assetById(a.assetId)).sort((a,b)=>{
  const pos=x=>Math.min(...x.rowIds.map(id=>rows.findIndex(r=>r.uid===id)).filter(n=>n>=0));return pos(a)-pos(b)
  }).map(a=>assetById(a.assetId)).filter(a=>{if(used.has(a.id))return false;used.add(a.id);return true})}
+function exportGraphicNames(used){return new Map(used.map((a,i)=>[a.id,'圖卡_'+String(i+1).padStart(3,'0')+'.png']))}
 async function exportPackage(){if(!rows.length){toast('請先匯入逐字稿');return}
- const used=orderedUsedAssets();const references=referenceImages();if(used.some(a=>a.needsReview)&&!confirm('部分 PPT 圖卡轉檔後與其他頁完全相同。請先逐張核對原始簡報，仍要匯出嗎？'))return;window._exportCodes=new Map(used.map((a,i)=>[a.id,'圖卡_'+String(i+1).padStart(3,'0')+'.png']));
+ const used=orderedUsedAssets();const references=referenceImages();if(used.some(a=>a.needsReview)&&!confirm('部分 PPT 圖卡轉檔後與其他頁完全相同。請先逐張核對原始簡報，仍要匯出嗎？'))return;
+ const graphicNames=exportGraphicNames(used);window._exportCodes=graphicNames;
  try{const docx=await makeDocxBlob(),docxData=new Uint8Array(await docx.arrayBuffer()),files={};
  files[cleanFileName($('docTitle').value)+'_後製需求單.docx']=docxData;
   // 原始字幕另附在後製包中，供剪輯師直接匯入剪輯軟體。
@@ -2302,7 +2304,7 @@ async function exportPackage(){if(!rows.length){toast('請先匯入逐字稿');r
  files[cleanFileName($('docTitle').value)+'.editcue.json']=enc.encode(JSON.stringify(serializable()));
  // 沒有實際使用圖卡時，不產生空的圖卡清單。
  if(used.length){
-  const manifest=['後製圖卡清單','素材依照逐字稿首次使用順序編號','',...used.map((a,i)=>'圖卡_'+String(i+1).padStart(3,'0')+'.png'+'　→　'+a.name+(a.pptSource?'（'+a.pptSource+' 第'+a.slideNumber+'頁）':''))].join('\n');
+  const manifest=['後製圖卡清單','素材依照逐字稿首次使用順序編號','',...used.map(a=>graphicNames.get(a.id)+'　→　'+a.name+(a.pptSource?'（'+a.pptSource+' 第'+a.slideNumber+'頁）':''))].join('\n');
   files['圖卡清單.txt']=manifest;
  }
  if(references.length)files['參考圖片清單.txt']=['後製參考圖片清單','下列圖片僅供剪輯參考畫面樣式','',...noteOrder().filter(a=>['captions','textcard'].includes(a.kind)&&a.referenceAssetId&&assetById(a.referenceAssetId)).map(a=>{
@@ -2312,8 +2314,8 @@ async function exportPackage(){if(!rows.length){toast('請先匯入逐字稿');r
  for(let i=0;i<references.length;i++){const a=references[i],src=await sourceAsPngData(a);files['參考圖片/參考_'+String(i+1).padStart(3,'0')+'.png']=assetBytes({dataUrl:src})}
  for(let i=0;i<used.length;i++){let a=used[i];let pngData=a.dataUrl;if(imageFormat(pngData)!=='image/png'){
  pngData=await new Promise((resolve,reject)=>{let img=new Image;img.onload=()=>{let can=document.createElement('canvas');can.width=img.naturalWidth;can.height=img.naturalHeight;can.getContext('2d').drawImage(img,0,0);resolve(can.toDataURL('image/png'))};img.onerror=reject;img.src=a.dataUrl})}
- files['圖片/圖卡_'+String(i+1).padStart(3,'0')+'.png']=assetBytes({dataUrl:pngData});}
- if(typeof buildEditorPage==='function')files[cleanFileName($('docTitle').value)+'_剪輯師版.html']=buildEditorPage(serializable());
+ files['圖片/'+graphicNames.get(a.id)]=assetBytes({dataUrl:pngData});}
+ if(typeof buildEditorPage==='function')files[cleanFileName($('docTitle').value)+'_剪輯師版.html']=buildEditorPage(serializable(),graphicNames);
  const zip=zipStored(files);download(cleanFileName($('docTitle').value)+'_剪輯包.zip',zip);
  toast('已匯出 ZIP：Word、原始字幕、JSON 工作檔及 '+used.length+' 張圖卡'+(references.length?'、'+references.length+' 張參考圖片':''));
  }catch(e){console.error(e);toast('匯出失敗：'+e.message)}finally{window._exportCodes=null}
@@ -3023,7 +3025,7 @@ $('downloadPackage').onclick=()=>{
 function editorViewBlob(){
  if(!rows.length){toast('請先匯入逐字稿');return null}
  if(typeof buildEditorPage!=='function'){toast('剪輯師版尚未載入，請重新整理頁面');return null}
- return new Blob([buildEditorPage(serializable())],{type:'text/html;charset=utf-8'});
+ return new Blob([buildEditorPage(serializable(),exportGraphicNames(orderedUsedAssets()))],{type:'text/html;charset=utf-8'});
 }
 $('openEditorView').onclick=()=>{
  const blob=editorViewBlob();
