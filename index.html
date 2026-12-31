@@ -354,10 +354,12 @@ html,body,.shell{background:#fff!important}
 .railmark:focus-visible{outline:2px solid #111;outline-offset:-3px}
 .railmark span{font:700 8px/1.3 'Helvetica Neue',Arial,sans-serif;letter-spacing:1.3px}
 .railactions{display:flex;flex-direction:column;align-items:stretch}
-.rail-editor{display:grid;border-bottom:1px solid #111}
-.rail-editor .railbtn{border-bottom:0}
-.rail-editor-download{padding:4px 1px 6px;border:0;background:#fff;color:#111;font-size:10px;line-height:1.4;white-space:nowrap}
-.rail-editor-download:hover{text-decoration:underline}
+.rail-export{position:relative}
+.rail-export>.railbtn{width:100%}
+.rail-export-options{position:absolute;top:0;left:calc(100% + 6px);min-width:145px;padding:4px;background:#fff;border:1px solid #111;box-shadow:3px 3px 0 #1112}
+.rail-export-options button{display:block;width:100%;padding:8px 10px;background:#fff;color:#111;border:0;text-align:left;font-size:13px;white-space:nowrap}
+.rail-export-options button:hover{background:#111;color:#fff}
+.rail-export-options button:focus-visible{outline:1px solid #111;outline-offset:-2px}
 .railbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:#fff;border:0;border-bottom:1px solid #111;color:#111;padding:13px 2px;font-size:11px;font-weight:750;line-height:1.15;min-height:68px;border-radius:0;transition:background .14s ease,color .14s ease}
 .railbtn:hover{background:#111;color:#fff}
 .railbtn.railmain{background:#111;color:#fff}
@@ -827,8 +829,14 @@ html,body,.shell{background:#fff!important}
   <button type="button" class="railmark" id="editorHome" title="回首頁" aria-label="回首頁">EC<span>EDITCUE</span></button>
   <div class="railactions">
    <button class="railbtn" id="saveBtn" title="儲存工作檔（JSON）" aria-label="儲存工作檔"><span class="railicon" aria-hidden="true">▤</span><span>儲存</span></button>
-   <button class="railbtn railmain" id="exportWordBtn" title="匯出 Word 與圖片素材 ZIP" aria-label="匯出 ZIP"><span class="railicon" aria-hidden="true">↓</span><span>匯出</span></button>
-   <div class="rail-editor"><button type="button" class="railbtn" id="openEditorView" title="預覽本集剪輯師版"><span class="railicon" aria-hidden="true">▤</span><span>剪輯師版</span></button><button type="button" class="rail-editor-download" id="downloadEditorView" aria-label="下載剪輯師版網頁" title="單獨下載剪輯師版網頁">下載網頁</button></div>
+   <div class="rail-export" id="railExport">
+    <button type="button" class="railbtn railmain" id="exportWordBtn" aria-expanded="false" aria-controls="exportOptions"><span class="railicon" aria-hidden="true">↓</span><span>匯出</span></button>
+    <div class="rail-export-options" id="exportOptions" role="group" aria-label="匯出選項" hidden>
+     <button type="button" id="downloadPackage">整包（ZIP）</button>
+     <button type="button" id="downloadEditorView">純網頁（HTML）</button>
+    </div>
+   </div>
+   <button type="button" class="railbtn" id="openEditorView" title="預覽本集剪輯師版"><span class="railicon" aria-hidden="true">▤</span><span>剪輯師版</span></button>
    <button class="railbtn railreview" id="reviewBtn" type="button" aria-pressed="false" title="開啟初剪核對頁"><span class="railicon" aria-hidden="true">☑</span><span id="reviewBtnLabel">核對</span></button>
   </div>
   <a class="railbtn railhelp" id="guideBtn" href="guide.pdf" target="_blank" rel="noopener noreferrer" title="在新分頁開啟 EditCue 使用指南" aria-label="開啟使用指南"><span class="railicon" aria-hidden="true">?</span><span>使用指南</span></a>
@@ -2990,7 +2998,28 @@ $('imageInput').onchange=async e=>{const chosen=Array.from(e.target.files||[]);e
 $('addAssetBtn').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('imageInput').click()}});
 $('referenceImageInput').onchange=async e=>{const fs=Array.from(e.target.files||[]);e.target.value='';if(fs.length)await attachReferenceFiles(fs)};
 $('saveBtn').onclick=saveProject;
-$('exportWordBtn').onclick=exportPackage;
+const exportTrigger=$('exportWordBtn'),exportOptions=$('exportOptions'),railExport=$('railExport');
+function toggleExportOptions(open,restoreFocus=false){
+ exportOptions.hidden=!open;
+ exportTrigger.setAttribute('aria-expanded',String(open));
+ if(restoreFocus)exportTrigger.focus({preventScroll:true});
+}
+exportTrigger.onclick=()=>toggleExportOptions(exportOptions.hidden);
+railExport.addEventListener('focusout',e=>{
+ if(e.relatedTarget&&!railExport.contains(e.relatedTarget))toggleExportOptions(false);
+});
+railExport.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!exportOptions.hidden){
+  e.preventDefault();e.stopPropagation();toggleExportOptions(false,true);
+ }
+});
+document.addEventListener('pointerdown',e=>{
+ if(!exportOptions.hidden&&!railExport.contains(e.target))toggleExportOptions(false);
+});
+$('downloadPackage').onclick=()=>{
+ toggleExportOptions(false,true);
+ void exportPackage();
+};
 function editorViewBlob(){
  if(!rows.length){toast('請先匯入逐字稿');return null}
  if(typeof buildEditorPage!=='function'){toast('剪輯師版尚未載入，請重新整理頁面');return null}
@@ -3003,6 +3032,7 @@ $('openEditorView').onclick=()=>{
  window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000);
 };
 $('downloadEditorView').onclick=()=>{
+ toggleExportOptions(false,true);
  const blob=editorViewBlob();
  if(!blob)return;
  download(cleanFileName($('docTitle').value)+'_剪輯師版.html',blob);
