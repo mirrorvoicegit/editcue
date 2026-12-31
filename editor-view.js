@@ -6,6 +6,7 @@ function buildEditorPage(data,graphicNames=new Map()){
  const payload=JSON.stringify(episode).replace(/</g,'\\u003c');
  return editorHead+'<script type="application/json" id="episode">'+payload+'</script>'+editorBody;
 }
+const zoomControls='<span class="zoom-controls" role="group" aria-label="顯示大小"><button type="button" data-zoom="-10" aria-label="縮小">−</button><button type="button" data-zoom="reset" aria-label="還原為 100%" title="還原為 100%">100%</button><button type="button" data-zoom="10" aria-label="放大">＋</button></span>';
 const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EditCue｜剪輯師版</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#191919;font:16px/1.55 system-ui,"Microsoft JhengHei",sans-serif}header{border-bottom:1px solid #222}header div,main{max-width:920px;margin:auto;padding:16px 22px}header div,.bar,.pair{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header b{margin-right:auto}button,select,.open{font:inherit;color:inherit;border:1px solid #999;background:white;padding:5px 10px;cursor:pointer}.open{background:#171717;color:white;border-color:#171717}button:focus-visible,summary:focus-visible,select:focus-visible,label:focus-within{outline:3px solid #3484b4}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}h1{font-size:clamp(23px,4vw,32px);margin:12px 0}h2{font-size:20px;margin:26px 0 4px;border-bottom:2px solid;padding-bottom:6px}.bar{justify-content:space-between}.progress{font-variant-numeric:tabular-nums}.item{display:grid;grid-template-columns:1fr 36px;gap:8px;border-bottom:1px solid #ccc;padding:16px 0}.info{min-width:0}.tag{padding:1px 7px;font-weight:700;font-size:14px;background:#eee}.cut{background:#d9d9d9}.card,.visual{background:#b8f0d2}.highlight{background:#ffeb00}.textcard{color:#0054c8;background:#e5efff}.short{color:#bd001c;background:#ffe6ea}.meta,summary,small{font-size:14px;color:#555}.meta{font-variant-numeric:tabular-nums}.line{margin:7px 0;white-space:pre-wrap;overflow-wrap:anywhere}.check{border-radius:50%;width:28px;height:28px;padding:0;border:1.5px solid #666;margin:1px auto}.check[aria-pressed=true]{background:#191919;color:white}.item.done .tag{opacity:.7}summary{cursor:pointer;width:fit-content}details{margin-top:6px}.asset{display:flex;align-items:center;gap:10px;margin:8px 0;color:#111}.asset img{width:80px;max-height:54px;object-fit:contain}#message:empty{display:none}#message{color:#973f00}#subtitle{font-weight:700}button[hidden]{display:none}@media(max-width:520px){header div,main{padding:12px}.pair{gap:5px}.item{grid-template-columns:1fr 32px}}
@@ -38,13 +39,21 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
 #imagePreview{padding:0;max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);border:1px solid #555;background:#fff;color:#191919}
 #imagePreview::backdrop{background:#000B}
 .preview-panel{padding:10px}
-.preview-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.preview-controls{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.preview-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 #previewName{overflow-wrap:anywhere}
-#previewImage{display:block;width:min(900px,calc(100vw - 52px));max-height:calc(100dvh - 90px);object-fit:contain}
+.preview-viewport{width:min(900px,calc(100vw - 52px));max-height:calc(100dvh - 104px);overflow:auto}
+#previewImage{display:block;width:min(900px,calc(100vw - 52px));max-height:calc(100dvh - 104px);object-fit:contain;zoom:var(--viewer-zoom,1)}
+header{position:sticky;top:0;z-index:2;background:#fff}
+main{zoom:var(--viewer-zoom,1)}
+.zoom-controls{display:inline-flex;white-space:nowrap}
+.zoom-controls button{min-width:32px;padding:4px 7px;font-size:13px}
+.zoom-controls button+button{border-left:0}
+.zoom-controls button:disabled{opacity:.45;cursor:default}
 .delivery-sections{display:inline-flex;margin-bottom:12px}.delivery-sections button+button{border-left:0}.delivery-sections button[aria-pressed=true]{background:#191919;color:#fff}
 #mainFilterLabel:focus-within,#podcastSortLabel:focus-within{outline:none}
 #mainFilter:focus-visible,#podcastSort:focus-visible{outline:1px solid #222;outline-offset:1px}
-</style><header><div><b>EditCue　剪輯師版</b></div></header>
+</style><header><div><b>EditCue　剪輯師版</b>${zoomControls}</div></header>
 <main><p id="message" role="status"></p><h1 id="title"></h1>
 <div class="delivery-sections" role="group" aria-label="選擇剪輯指示"><button type="button" id="showMain" aria-pressed="true">正片</button><button type="button" id="showShorts" aria-pressed="false">短影音</button><button type="button" id="showPodcast" aria-pressed="false">Podcast</button></div>
 <div class="bar">
@@ -53,8 +62,8 @@ const editorHead=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><met
  <span class="progress" id="progress" aria-live="polite"></span>
 </div><div id="list"></div></main>
 <dialog id="imagePreview" aria-label="圖片預覽"><div class="preview-panel">
-<div class="preview-controls"><span id="previewName"></span><form method="dialog"><button type="submit" autofocus>關閉</button></form></div>
-<img id="previewImage" alt="">
+<div class="preview-controls"><span id="previewName"></span><div class="preview-actions">${zoomControls}<form method="dialog"><button type="submit" autofocus>關閉</button></form></div></div>
+<div class="preview-viewport"><img id="previewImage" alt=""></div>
 </div></dialog>
 `;
 const editorBody=String.raw`<script>
@@ -228,12 +237,22 @@ function render(){
  progress();
 }
 const preview=el('imagePreview');
+let zoom=100;
+document.addEventListener('click',e=>{
+ const action=e.target.closest('[data-zoom]')?.dataset.zoom;
+ if(!action)return;
+ zoom=action==='reset'?100:Math.max(80,Math.min(160,zoom+Number(action)));
+ document.documentElement.style.setProperty('--viewer-zoom',zoom/100);
+ for(const button of document.querySelectorAll('[data-zoom="reset"]'))button.textContent=zoom+'%';
+ for(const button of document.querySelectorAll('[data-zoom="-10"]'))button.disabled=zoom===80;
+ for(const button of document.querySelectorAll('[data-zoom="10"]'))button.disabled=zoom===160;
+});
 preview.onclick=e=>{if(e.target===preview)preview.close()};
 el('list').onclick=e=>{
  const imageButton=e.target.closest('[data-preview-asset]');
  if(imageButton){
   const asset=assets.get(imageButton.dataset.previewAsset);
-  const name=asset.name||asset.code||'圖卡';
+  const name=asset.deliveryName||asset.name||asset.code||'圖卡';
   el('previewName').textContent=name;
   el('previewImage').alt=name;
   el('previewImage').src=asset.dataUrl;
